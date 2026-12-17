@@ -16,13 +16,13 @@ from reportlab.lib import colors
 from reportlab.lib.enums import TA_RIGHT
 from reportlab.lib.pagesizes import letter
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 from xml.sax.saxutils import escape
 
 from app.config import get_settings
 from app.models import ExamenOrina
 from app.services.pdf_generator import resolve_sex
-from app.utils.ego import CAMPOS, SECCIONES
+from app.utils.ego import CAMPOS, QUIMICO, SECCIONES
 from app.utils.validators import nombre_completo_paciente
 
 AZUL = colors.HexColor("#1e3a5f")
@@ -177,17 +177,13 @@ ALTO_LINEA = 15
 BANDA = colors.HexColor("#e0f2f1")
 
 
-def generar_formato_ego_en_blanco() -> bytes:
+def _elementos_formato(settings, est: SimpleNamespace, persona: dict | None = None) -> list:
     """
-    Formato del EGO sin datos, con el encabezado y fondo institucionales, para llenarlo a mano. Cabe en una hoja
-    carta. Trae los mismos estudios, unidades y valores de referencia que el reporte; el químico lo escribe y el
-    técnico lo transcribe en la pantalla de captura. No incluye interpretaciones.
+    Contenido de una hoja del formato. Con `persona` ({nombre, peticion, fecha_toma, quimico}) imprime el nombre,
+    la petición, la fecha de toma y el examen químico de la tira; el resto queda en blanco para el químico.
     """
-    settings = get_settings()
-    buffer = io.BytesIO()
-    doc = _documento(buffer)
-    est = _estilos()
-
+    persona = persona or {}
+    quimico = persona.get("quimico") or {}
     elements = _encabezado(
         settings, est, "No. ____________________", "Fecha de emisión: ____ / ____ / ________",
         "EXAMEN GENERAL DE ORINA — FORMATO DE REGISTRO", espacio_superior=104)
@@ -196,13 +192,18 @@ def generar_formato_ego_en_blanco() -> bytes:
     def etiqueta(texto: str) -> Paragraph:
         return Paragraph(f"<b>{texto}</b>", est.body)
 
+    def dato(valor, vacio: str = "") -> Paragraph | str:
+        return Paragraph(f"<b>{escape(str(valor))}</b>", est.body) if valor else vacio
+
+    fecha_toma = persona.get("fecha_toma")
     datos = Table([
-        [etiqueta("Nombre completo:"), "", etiqueta("Identificación / CURP:"), ""],
+        [etiqueta("Nombre completo:"), dato(persona.get("nombre")), etiqueta("Identificación / CURP:"), ""],
         [etiqueta("Fecha de nacimiento:"), Paragraph("____ / ____ / ________", est.body),
          etiqueta("Edad:"), Paragraph("________ años", est.body)],
         [etiqueta("Sexo:"), Paragraph("(&nbsp;&nbsp;&nbsp;&nbsp;) Femenino&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;(&nbsp;&nbsp;&nbsp;&nbsp;) Masculino", est.body),
-         etiqueta("Fecha de toma:"), Paragraph("____ / ____ / ________", est.body)],
-        [etiqueta("ID de petición / folio:"), "", etiqueta("Servicio / campaña:"), ""],
+         etiqueta("Fecha de toma:"),
+         dato(f"{fecha_toma:%d / %m / %Y}" if fecha_toma else None, Paragraph("____ / ____ / ________", est.body))],
+        [etiqueta("ID de petición / folio:"), dato(persona.get("peticion")), etiqueta("Servicio / campaña:"), ""],
     ], colWidths=[96, 186, 106, 176], rowHeights=[ALTO_LINEA] * 4)
     datos.setStyle(TableStyle([
         ("VALIGN", (0, 0), (-1, -1), "BOTTOM"),
@@ -225,14 +226,15 @@ def generar_formato_ego_en_blanco() -> bytes:
     ]
     for clave_seccion, nombre_seccion in SECCIONES:
         banda = len(filas)
-        filas.append([Paragraph(f"<b>{nombre_seccion.upper()}</b>",
+        titulo_banda = nombre_seccion.upper() + (" (TIRA REACTIVA)" if quimico and clave_seccion == QUIMICO else "")
+        filas.append([Paragraph(f"<b>{titulo_banda}</b>",
                                 ParagraphStyle("Banda", parent=est.cell_b, textColor=TEAL)), "", "", ""])
         alturas.append(ALTO_FILA - 2)
         estilo += [("SPAN", (0, banda), (-1, banda)), ("BACKGROUND", (0, banda), (-1, banda), BANDA)]
         for clave, estudio, seccion, unidades, referencia, _ in CAMPOS:
             if seccion != clave_seccion:
                 continue
-            filas.append([Paragraph(estudio, est.cell), "", Paragraph(unidades or "", est.cell),
+            filas.append([Paragraph(estudio, est.cell), dato(quimico.get(clave)), Paragraph(unidades or "", est.cell),
                           Paragraph(referencia or "", est.cell)])
             alturas.append(ALTO_SEDIMENTO if clave == "sedimento" else ALTO_FILA)
     tabla = Table(filas, colWidths=[200, 150, 70, 144], rowHeights=alturas)
@@ -260,6 +262,33 @@ def generar_formato_ego_en_blanco() -> bytes:
     ]))
     pie = Paragraph("<i>Este es un documento confidencial e intransferible emitido para uso médico.</i>", est.subtitle)
     elements += [firmas, Spacer(1, 3), pie]
+    return elements
 
-    doc.build(elements, onFirstPage=_fondo, onLaterPages=_fondo)
+
+def generar_formato_ego_en_blanco() -> bytes:
+    """
+    Formato del EGO sin datos, con el encabezado y fondo institucionales, para llenarlo a mano. Cabe en una hoja
+    carta. Trae los mismos estudios, unidades y valores de referencia que el reporte; el químico lo escribe y el
+    técnico lo transcribe en la pantalla de captura. No incluye interpretaciones.
+    """
+    buffer = io.BytesIO()
+    doc = _documento(buffer)
+    doc.build(_elementos_formato(get_settings(), _estilos()), onFirstPage=_fondo, onLaterPages=_fondo)
+    return buffer.getvalue()
+
+
+def generar_formatos_ego_precargados(personas: list[dict]) -> bytes:
+    """
+    Un PDF con una hoja del formato por persona, con nombre, petición, fecha de toma y examen químico de la tira ya
+    impresos (`personas`: dicts como los de `_elementos_formato`). El físico y el microscópico los escribe el químico.
+    No guarda nada ni interpreta resultados.
+    """
+    settings, est = get_settings(), _estilos()
+    elements: list = []
+    for i, persona in enumerate(personas):
+        if i:
+            elements.append(PageBreak())
+        elements += _elementos_formato(settings, est, persona)
+    buffer = io.BytesIO()
+    _documento(buffer).build(elements, onFirstPage=_fondo, onLaterPages=_fondo)
     return buffer.getvalue()
