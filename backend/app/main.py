@@ -23,6 +23,7 @@ from app.routes.quimicos import router as quimicos_router
 from app.routes.ego import router as ego_router
 from app.routes.campanas import router as campanas_router
 from app.routes.citas import router as citas_router, router_agenda as agenda_router, router_muestras as muestras_router
+from app.routes.publico import router as publico_router
 from app.routes.integraciones import router as integraciones_router, router_forms as integraciones_forms_router, router_peticiones as integraciones_peticiones_router
 
 settings = get_settings()
@@ -120,6 +121,7 @@ app.include_router(campanas_router, prefix="/api")
 app.include_router(agenda_router, prefix="/api")
 app.include_router(citas_router, prefix="/api")
 app.include_router(muestras_router, prefix="/api")
+app.include_router(publico_router, prefix="/api")
 app.include_router(integraciones_router, prefix="/api")
 app.include_router(integraciones_forms_router, prefix="/api")
 app.include_router(integraciones_peticiones_router, prefix="/api")

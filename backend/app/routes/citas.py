@@ -19,13 +19,15 @@ from sqlalchemy.orm import selectinload
 
 from app.core.security import get_current_user, get_current_user_or_system
 from app.database import get_db
-from app.models import AgendaFranja, Cita, Muestra, MuestraEvento, Paciente, User
+from app.models import AgendaFranja, Cita, Muestra, MuestraEvento, Paciente, PreRegistro, User
 from app.services.citas import (
     ESTADOS_ABIERTOS, ESTUDIOS, HORAS_ALERTA, HORAS_ALERTA_SIN_TOMA, TIPOS_MUESTRA, actualizar_estado_cita, ahora,
     crear_muestras, estudios_de, generar_etiquetas_pdf, horas_desde, indicaciones_de, normalizar_estudios,
     registrar_evento, resultados_huerfanos, sincronizar_resultados,
 )
 from app.services.peticiones import normalizar_peticion, vincular_peticion
+from app.services.identidad import curp_valida
+from app.services.registro_paciente import aplicar_datos
 from app.utils.validators import nombre_completo_paciente
 
 router_agenda = APIRouter(prefix="/agenda", tags=["Citas y agenda"])
@@ -93,6 +95,9 @@ class CitaOut(BaseModel):
     notas: Optional[str] = None
     llegada_at: Optional[datetime] = None
     recordatorio_enviado_at: Optional[datetime] = None
+    canal: str = "recepcion"
+    folio: Optional[str] = None
+    datos_por_revisar: bool = False
     muestras: List[MuestraOut] = []
 
 
@@ -153,13 +158,16 @@ def _cita_out(c: Cita) -> CitaOut:
         estudios=estudios_de(c), id_peticion=c.id_peticion, fecha_consulta=c.fecha_consulta, servicio=c.servicio,
         notas=c.notas, llegada_at=c.llegada_at, recordatorio_enviado_at=c.recordatorio_enviado_at,
         muestras=[_muestra_out(m) for m in c.muestras],
+        canal=c.canal or "recepcion",
+        folio=c.preregistro.folio if c.preregistro else None,
+        datos_por_revisar=bool(c.preregistro and c.preregistro.estado == "por_revisar"),
     )
 
 
 async def _cargar_cita(db: AsyncSession, cita_id: int) -> Cita:
     cita = (await db.execute(
         select(Cita).where(Cita.id == cita_id)
-        .options(selectinload(Cita.paciente), selectinload(Cita.muestras))
+        .options(selectinload(Cita.paciente), selectinload(Cita.muestras), selectinload(Cita.preregistro))
         .execution_options(populate_existing=True)
     )).scalar_one_or_none()
     if not cita:
@@ -315,12 +323,15 @@ async def listar_citas(
     fecha: Optional[date] = None,
     paciente_id: Optional[int] = None,
     estado: Optional[str] = None,
+    folio: Optional[str] = Query(None, description="Folio del comprobante de autorregistro (cualquier fecha)"),
     db: AsyncSession = Depends(get_db),
     _u: User = Depends(get_current_user),
 ):
-    """Citas de un día (por omisión hoy) o de una persona, ordenadas por hora."""
-    q = select(Cita).options(selectinload(Cita.paciente), selectinload(Cita.muestras))
-    if paciente_id:
+    """Citas de un día (por omisión hoy), de una persona o la del folio de autorregistro, ordenadas por hora."""
+    q = select(Cita).options(selectinload(Cita.paciente), selectinload(Cita.muestras), selectinload(Cita.preregistro))
+    if folio:
+        q = q.join(PreRegistro, PreRegistro.cita_id == Cita.id).where(PreRegistro.folio == folio.strip().upper())
+    elif paciente_id:
         q = q.where(Cita.paciente_id == paciente_id).order_by(Cita.fecha.desc())
     else:
         q = q.where(Cita.fecha == (fecha or date.today())).order_by(Cita.hora.is_(None), Cita.hora, Cita.id)
@@ -574,6 +585,83 @@ async def indicadores(
         "horas_toma_resultado_promedio": round(sum(tiempos) / len(tiempos), 1) if tiempos else None,
         "por_dia": [{"fecha": k, **v} for k, v in sorted(por_dia.items())],
     }
+
+
+# ── Autorregistro: datos enviados por la persona ──────────────────────────────
+
+CAMPOS_PREREGISTRO = {
+    "nombre": "Nombre", "apellido": "Apellido paterno", "apellido_materno": "Apellido materno",
+    "fecha_nacimiento": "Fecha de nacimiento", "sexo": "Sexo", "telefono": "Teléfono", "whatsapp": "WhatsApp",
+    "email": "Correo", "domicilio": "Domicilio", "codigo_postal": "Código postal",
+    "estado_residencia": "Estado de residencia", "municipio_residencia": "Municipio", "peso": "Peso (kg)",
+    "estatura": "Estatura (cm)", "derechohabiencia": "Derechohabiencia", "suplemento_detalle": "Suplemento",
+    "tipo_agua": "Tipo de agua", "cocina_agua_llave": "Cocina con agua de la llave", "padecimientos": "Padecimientos",
+    "email_consent": "Acepta correo", "whatsapp_consent": "Acepta WhatsApp",
+    "result_delivery_consent": "Acepta entrega de resultados",
+}
+
+
+def _comparable(valor) -> str:
+    if valor is None:
+        return ""
+    if isinstance(valor, bool):
+        return "Sí" if valor else "No"
+    if isinstance(valor, float) or hasattr(valor, "as_tuple"):
+        return f"{float(valor):g}"
+    return str(valor).strip()
+
+
+class RevisionPreregistro(BaseModel):
+    campos: List[str] = Field(default_factory=list, description="Campos a actualizar con lo que envió la persona")
+    asignar_curp: bool = Field(False, description="Poner la CURP enviada a un perfil que no tiene CURP")
+
+
+async def _preregistro_de(db: AsyncSession, cita_id: int) -> PreRegistro:
+    pre = (await db.execute(select(PreRegistro).where(PreRegistro.cita_id == cita_id))).scalar_one_or_none()
+    if not pre:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="La cita no viene de autorregistro")
+    return pre
+
+
+@router.get("/{cita_id}/preregistro")
+async def ver_preregistro(cita_id: int, db: AsyncSession = Depends(get_db), _u: User = Depends(get_current_user)):
+    """Diferencias entre lo que envió la persona y su perfil (solo campos distintos)."""
+    pre = await _preregistro_de(db, cita_id)
+    paciente = await db.get(Paciente, pre.paciente_id)
+    enviados = json.loads(pre.datos)
+    cambios = []
+    for campo, etiqueta in CAMPOS_PREREGISTRO.items():
+        nuevo = _comparable(enviados.get(campo))
+        actual = _comparable(getattr(paciente, campo, None))
+        if nuevo and nuevo != actual:
+            cambios.append({"campo": campo, "etiqueta": etiqueta, "actual": actual or None, "enviado": nuevo})
+    sin_curp = not curp_valida(paciente.identificacion)
+    return {"folio": pre.folio, "estado": pre.estado, "curp": pre.curp, "cambios": cambios,
+            "perfil_sin_curp": sin_curp, "identificacion_actual": paciente.identificacion}
+
+
+@router.post("/{cita_id}/preregistro/revisar")
+async def revisar_preregistro(cita_id: int, payload: RevisionPreregistro, db: AsyncSession = Depends(get_db),
+                              user: User = Depends(get_current_user)):
+    """Actualiza en el perfil los campos elegidos con lo que envió la persona y marca el pre-registro revisado."""
+    pre = await _preregistro_de(db, cita_id)
+    desconocidos = set(payload.campos) - CAMPOS_PREREGISTRO.keys()
+    if desconocidos:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail=f"Campos no válidos: {sorted(desconocidos)}")
+    enviados = json.loads(pre.datos)
+    if "fecha_nacimiento" in enviados and enviados["fecha_nacimiento"]:
+        enviados["fecha_nacimiento"] = date.fromisoformat(str(enviados["fecha_nacimiento"]))
+    paciente = await db.get(Paciente, pre.paciente_id)
+    if payload.asignar_curp and pre.curp and paciente.identificacion != pre.curp:
+        if curp_valida(paciente.identificacion):
+            raise HTTPException(status.HTTP_409_CONFLICT, detail="El perfil ya tiene otra CURP; corrígela desde el perfil.")
+        if (await db.execute(select(Paciente.id).where(Paciente.identificacion == pre.curp))).first():
+            raise HTTPException(status.HTTP_409_CONFLICT, detail="Esa CURP ya pertenece a otro perfil; revisa duplicados.")
+        paciente.identificacion = pre.curp
+    await aplicar_datos(db, paciente, paciente.identificacion, {c: enviados.get(c) for c in payload.campos})
+    pre.estado, pre.revisado_por, pre.revisado_at = "revisado", user.id, ahora()
+    await db.commit()
+    return {"folio": pre.folio, "estado": pre.estado, "actualizados": payload.campos}
 
 
 # ── Muestras ──────────────────────────────────────────────────────────────────

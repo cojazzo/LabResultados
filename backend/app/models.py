@@ -366,6 +366,7 @@ class Cita(Base):
     hora = Column(Time, nullable=True)
     estado = Column(String, nullable=False, default="agendada")
     sin_cita = Column(Boolean, default=False)
+    canal = Column(String, nullable=False, default="recepcion", server_default="recepcion")  # recepcion | autorregistro
     estudios = Column(Text, nullable=False)            # JSON: ["CRTS", "ACR", "EGO"]
     id_peticion = Column(String, nullable=True, index=True)
     fecha_consulta = Column(Date, nullable=True)
@@ -379,6 +380,7 @@ class Cita(Base):
 
     paciente = relationship("Paciente")
     muestras = relationship("Muestra", back_populates="cita", order_by="Muestra.id")
+    preregistro = relationship("PreRegistro", back_populates="cita", uselist=False)
 
 
 class Muestra(Base):
@@ -421,3 +423,27 @@ class MuestraEvento(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     muestra = relationship("Muestra", back_populates="eventos")
+
+
+class PreRegistro(Base):
+    """
+    Autorregistro desde la página pública: datos que capturó la persona y la cita que eligió.
+
+    `folio` es el comprobante que muestra en recepción (aleatorio, no adivinable). Si la CURP era nueva, los datos se
+    aplicaron al crear el perfil (`aplicado`). Si la CURP ya existía, el perfil no se modifica: los datos quedan
+    `por_revisar` hasta que recepción decide qué campos actualizar (`revisado`).
+    """
+    __tablename__ = "preregistros"
+
+    id = Column(Integer, primary_key=True, index=True)
+    folio = Column(String, unique=True, index=True, nullable=False)
+    cita_id = Column(Integer, ForeignKey("citas.id"), nullable=False, index=True)
+    paciente_id = Column(Integer, ForeignKey("pacientes.id"), nullable=False, index=True)
+    curp = Column(String, nullable=False)
+    datos = Column(Text, nullable=False)               # JSON con las columnas de Paciente que envió
+    estado = Column(String, nullable=False, default="aplicado")   # aplicado | por_revisar | revisado
+    revisado_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    revisado_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    cita = relationship("Cita", back_populates="preregistro")

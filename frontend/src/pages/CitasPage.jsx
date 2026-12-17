@@ -5,7 +5,7 @@ import {
 } from 'lucide-react'
 import api, {
   actualizarCita, cerrarDiaCitas, crearCita, getCitas, getCitasCatalogo, getDisponibilidad, getEtiquetasCita,
-  getFranjas, guardarFranjas, registrarLlegada,
+  getFranjas, getPreregistroCita, guardarFranjas, registrarLlegada, revisarPreregistroCita,
 } from '../api/client.js'
 import Modal from '../components/Modal.jsx'
 import LoadingSkeleton from '../components/LoadingSkeleton.jsx'
@@ -320,12 +320,25 @@ function ModalLlegada({ cita, catalogo, onCerrar, onGuardada }) {
   const notify = useNotification()
   const [peticion, setPeticion] = useState(cita.id_peticion || '')
   const [guardando, setGuardando] = useState(false)
+  const [cambios, setCambios] = useState(null) // datos que envió en el autorregistro y difieren de su perfil
+  const [aceptados, setAceptados] = useState([])
+  const [revision, setRevision] = useState(null)
+  const [asignarCurp, setAsignarCurp] = useState(true)
   const nombres = Object.fromEntries(catalogo.estudios.map((e) => [e.codigo, e.nombre]))
+
+  useEffect(() => {
+    if (!cita.datos_por_revisar) return
+    getPreregistroCita(cita.id).then((r) => { setRevision(r.data); setCambios(r.data.cambios) }).catch(() => setCambios([]))
+  }, [cita.id, cita.datos_por_revisar])
+
+  const alternar = (campo) =>
+    setAceptados((xs) => (xs.includes(campo) ? xs.filter((x) => x !== campo) : [...xs, campo]))
 
   const guardar = async (e) => {
     e.preventDefault()
     setGuardando(true)
     try {
+      if (cita.datos_por_revisar) await revisarPreregistroCita(cita.id, aceptados, Boolean(revision?.perfil_sin_curp && asignarCurp))
       const res = await registrarLlegada(cita.id, { id_peticion: peticion.trim() || null })
       notify.success('Llegada registrada. Imprimiendo etiquetas…')
       imprimirEtiquetas(cita.id, notify)
@@ -344,7 +357,43 @@ function ModalLlegada({ cita, catalogo, onCerrar, onGuardada }) {
           <p className="text-sm font-semibold text-slate-800">{cita.paciente}</p>
           <p className="text-xs text-slate-500">{cita.identificacion}</p>
           <p className="text-xs text-slate-600 mt-1">{cita.estudios.map((c) => nombres[c] || c).join(' · ')}</p>
+          {cita.folio && <p className="text-xs text-teal-700 mt-1">Autorregistro · folio <span className="font-mono">{cita.folio}</span></p>}
         </div>
+        {cita.datos_por_revisar && (
+          <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 space-y-2">
+            <p className="text-sm font-semibold text-amber-800">Datos enviados en el autorregistro</p>
+            <p className="text-xs text-amber-700">
+              La persona ya estaba registrada: su perfil no se cambió. Confirma con ella y marca lo que se debe actualizar.
+            </p>
+            {revision?.perfil_sin_curp && (
+              <label className="flex items-start gap-2 text-xs cursor-pointer">
+                <input type="checkbox" className="mt-0.5 accent-teal-600" checked={asignarCurp} onChange={() => setAsignarCurp((v) => !v)} />
+                <span>
+                  <span className="font-semibold text-slate-700">El perfil no tiene CURP</span> ({revision.identificacion_actual}).
+                  Asignarle <span className="font-mono">{revision.curp}</span> (verifícala con su identificación)
+                </span>
+              </label>
+            )}
+            {cambios === null ? <LoadingSkeleton count={1} /> : cambios.length === 0 ? (
+              <p className="text-xs text-slate-600">Sus datos coinciden con el perfil.</p>
+            ) : (
+              <ul className="max-h-48 overflow-y-auto divide-y divide-amber-100">
+                {cambios.map((c) => (
+                  <li key={c.campo} className="py-1.5">
+                    <label className="flex items-start gap-2 text-xs cursor-pointer">
+                      <input type="checkbox" className="mt-0.5 accent-teal-600" checked={aceptados.includes(c.campo)} onChange={() => alternar(c.campo)} />
+                      <span>
+                        <span className="font-semibold text-slate-700">{c.etiqueta}:</span>{' '}
+                        <span className="text-slate-400 line-through">{c.actual || 'vacío'}</span>{' → '}
+                        <span className="text-slate-800">{c.enviado}</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
         <div>
           <label className={etiquetaCampo}>Núm. de petición</label>
           <input autoFocus value={peticion} onChange={(e) => setPeticion(e.target.value)} placeholder="8 dígitos" inputMode="numeric" className={campo} />
@@ -505,6 +554,26 @@ export default function CitasPage() {
     cargar(fecha)
   }, [fecha])
 
+  const [folio, setFolio] = useState('')
+
+  // Recepción escanea o escribe el folio del comprobante de autorregistro
+  const buscarFolio = async (e) => {
+    e.preventDefault()
+    const f = folio.trim()
+    if (!f) return
+    try {
+      const res = await getCitas({ folio: f })
+      if (!res.data.length) return notify.warning(`No hay ninguna cita con el folio ${f.toUpperCase()}.`)
+      const c = res.data[0]
+      setFolio('')
+      setFecha(c.fecha)
+      if (c.estado === 'agendada') setModal({ tipo: 'llegada', cita: c })
+      else notify.info(`${c.paciente}: cita del ${fechaCorta(c.fecha)} (${ESTADO_CITA[c.estado]?.texto || c.estado}).`)
+    } catch (err) {
+      notify.error(mensajeError(err, 'No se pudo buscar el folio.'))
+    }
+  }
+
   const cerrarModal = () => setModal(null)
   const trasGuardar = () => {
     setModal(null)
@@ -552,6 +621,15 @@ export default function CitasPage() {
           </h2>
           <p className="text-xs text-slate-400 capitalize">{fechaLarga(fecha)}</p>
         </div>
+        <form onSubmit={buscarFolio} className="flex items-center gap-2">
+          <input
+            value={folio}
+            onChange={(e) => setFolio(e.target.value)}
+            placeholder="Folio de autorregistro"
+            className={`${campoBase} w-48 font-mono uppercase`}
+          />
+          <button type="submit" className={botonSecundario}><Search className="w-4 h-4" /></button>
+        </form>
         <div className="flex flex-wrap items-center gap-2">
           <button onClick={() => setFecha(sumarDias(fecha, -1))} className={botonSecundario}>‹</button>
           <input type="date" value={fecha} onChange={(e) => e.target.value && setFecha(e.target.value)} className={`${campoBase} w-40`} />
@@ -624,6 +702,12 @@ export default function CitasPage() {
                         {horaCorta(c.hora) || '—'}
                       </span>
                       {c.sin_cita && <span className="text-[10px] font-semibold text-amber-600 uppercase">sin cita</span>}
+                      {c.canal === 'autorregistro' && (
+                        <span className="block text-[10px] font-semibold text-teal-700 uppercase" title={`Folio ${c.folio}`}>en línea</span>
+                      )}
+                      {c.datos_por_revisar && (
+                        <span className="block text-[10px] font-semibold text-amber-600 uppercase">datos por revisar</span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <Link to={`/perfiles/${c.paciente_id}`} className="font-medium text-slate-800 hover:text-teal-700">{c.paciente}</Link>

@@ -222,3 +222,14 @@ export const escanearMuestra = (codigo, accion) => client.post('/muestras/escane
 export const registrarIncidencia = (id, data) => client.post(`/muestras/${id}/incidencia`, data)
 export const getSeguimientoMuestras = (dias = 14) => client.get('/muestras/seguimiento', { params: { dias } })
 export const getHistorialMuestra = (codigo) => client.get(`/muestras/${encodeURIComponent(codigo)}/historial`)
+
+// ── Autorregistro ─────────────────────────────────────────────────
+export const getPreregistroCita = (citaId) => client.get(`/citas/${citaId}/preregistro`)
+export const revisarPreregistroCita = (citaId, campos, asignarCurp = false) =>
+  client.post(`/citas/${citaId}/preregistro/revisar`, { campos, asignar_curp: asignarCurp })
+
+// API pública (sin sesión): no usa el cliente con token ni redirige al login
+const publico = axios.create({ baseURL: '/api/publico', headers: { 'Content-Type': 'application/json' } })
+export const getOpcionesRegistro = () => publico.get('/registro/opciones')
+export const getDisponibilidadRegistro = () => publico.get('/registro/disponibilidad')
+export const enviarRegistro = (data) => publico.post('/registro', data)

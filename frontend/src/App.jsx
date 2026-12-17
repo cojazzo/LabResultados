@@ -16,11 +16,13 @@ import CampanasPage from './pages/CampanasPage.jsx'
 import EgoPage from './pages/EgoPage.jsx'
 import CitasPage from './pages/CitasPage.jsx'
 import MuestrasPage from './pages/MuestrasPage.jsx'
+import RegistroPublicoPage from './pages/RegistroPublicoPage.jsx'
 
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/registro" element={<RegistroPublicoPage />} />
       <Route
         path="/"
         element={
