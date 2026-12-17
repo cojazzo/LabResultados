@@ -17,10 +17,14 @@ import {
   FileDown,
   Flag,
   Droplets,
+  CalendarClock,
+  ScanBarcode,
 } from 'lucide-react'
 
 const navItems = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
+  { to: '/citas', label: 'Citas', icon: CalendarClock },
+  { to: '/muestras', label: 'Muestras', icon: ScanBarcode },
   { to: '/upload', label: 'Cargar Excel', icon: FileSpreadsheet },
   { to: '/resultados', label: 'Resultados', icon: ClipboardList },
   { to: '/ego', label: 'Examen de Orina', icon: Droplets },
@@ -35,6 +39,8 @@ const navItems = [
 
 const pageTitles = {
   '/': 'Dashboard',
+  '/citas': 'Citas de Toma de Muestra',
+  '/muestras': 'Seguimiento de Muestras',
   '/upload': 'Cargar Archivo Excel',
   '/resultados': 'Resultados de Laboratorio',
   '/ego': 'Examen General de Orina',

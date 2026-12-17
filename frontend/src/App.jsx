@@ -14,6 +14,8 @@ import UsuariosPage from './pages/UsuariosPage.jsx'
 import ReportesExcelPage from './pages/ReportesExcelPage.jsx'
 import CampanasPage from './pages/CampanasPage.jsx'
 import EgoPage from './pages/EgoPage.jsx'
+import CitasPage from './pages/CitasPage.jsx'
+import MuestrasPage from './pages/MuestrasPage.jsx'
 
 export default function App() {
   return (
@@ -56,6 +58,22 @@ export default function App() {
         element={
           <ProtectedRoute>
             <CatalogoPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/citas"
+        element={
+          <ProtectedRoute>
+            <CitasPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/muestras"
+        element={
+          <ProtectedRoute>
+            <MuestrasPage />
           </ProtectedRoute>
         }
       />

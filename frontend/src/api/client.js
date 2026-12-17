@@ -202,3 +202,23 @@ export const guardarEgo = (data) => client.put('/ego', data)
 export const descargarFormatoEgo = () => client.get('/ego/formato', { responseType: 'blob' })
 export const descargarEgoPdf = (id) =>
   client.get(`/ego/${id}/pdf`, { responseType: 'blob' })
+
+// ── Citas de toma y seguimiento de muestras ───────────────────────
+export const getCitasCatalogo = () => client.get('/citas/catalogo')
+export const getCitas = (params = {}) => client.get('/citas', { params })
+export const crearCita = (data) => client.post('/citas', data)
+export const actualizarCita = (id, data) => client.patch(`/citas/${id}`, data)
+export const registrarLlegada = (id, data = {}) => client.post(`/citas/${id}/llegada`, data)
+export const getEtiquetasCita = (id, params = {}) =>
+  client.get(`/citas/${id}/etiquetas`, { params, responseType: 'blob' })
+export const cerrarDiaCitas = (fecha) => client.post('/citas/cerrar-dia', null, { params: { fecha } })
+export const getIndicadoresCitas = (params = {}) => client.get('/citas/indicadores', { params })
+
+export const getFranjas = () => client.get('/agenda/franjas')
+export const guardarFranjas = (franjas) => client.put('/agenda/franjas', franjas)
+export const getDisponibilidad = (params = {}) => client.get('/agenda/disponibilidad', { params })
+
+export const escanearMuestra = (codigo, accion) => client.post('/muestras/escaneo', { codigo, accion })
+export const registrarIncidencia = (id, data) => client.post(`/muestras/${id}/incidencia`, data)
+export const getSeguimientoMuestras = (dias = 14) => client.get('/muestras/seguimiento', { params: { dias } })
+export const getHistorialMuestra = (codigo) => client.get(`/muestras/${encodeURIComponent(codigo)}/historial`)

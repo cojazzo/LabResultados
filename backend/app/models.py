@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Boolean, Date, DateTime, ForeignKey, Numeric, Text, Table, Index, UniqueConstraint
+from sqlalchemy import Column, Integer, String, Boolean, Date, DateTime, Time, ForeignKey, Numeric, Text, Table, Index, UniqueConstraint
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
 from app.database import Base
@@ -325,3 +325,99 @@ class ExamenOrina(Base):
     __table_args__ = (
         UniqueConstraint("paciente_id", "fecha_toma", name="uq_examen_orina_paciente_fecha"),
     )
+
+
+# ── Citas y seguimiento de muestras ───────────────────────────────────────────
+
+class AgendaFranja(Base):
+    """
+    Franja de la agenda de toma de muestra: día de la semana (0 = lunes), hora de inicio y cupo de citas.
+    Las personas sin cita no consumen cupo (se registran como `sin_cita`).
+    """
+    __tablename__ = "agenda_franjas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    dia_semana = Column(Integer, nullable=False)        # 0 = lunes … 6 = domingo
+    hora_inicio = Column(Time, nullable=False)
+    hora_fin = Column(Time, nullable=False)
+    cupo = Column(Integer, nullable=False, default=10)
+    activa = Column(Boolean, default=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    __table_args__ = (
+        UniqueConstraint("dia_semana", "hora_inicio", name="uq_agenda_franja_dia_hora"),
+    )
+
+
+class Cita(Base):
+    """
+    Cita de toma de muestra de una persona captada en la consulta del hospital.
+
+    Estados: agendada -> llego (registró su llegada; se generan sus muestras) -> tomada (todas las muestras
+    tomadas). También: cancelada, no_asistio. `sin_cita` = llegó sin cita (no consume cupo).
+    `estudios` es JSON con los códigos pedidos (CRTS, ACR, EGO). `fecha_consulta` es la próxima consulta médica:
+    los resultados deben estar antes.
+    """
+    __tablename__ = "citas"
+
+    id = Column(Integer, primary_key=True, index=True)
+    paciente_id = Column(Integer, ForeignKey("pacientes.id"), nullable=False, index=True)
+    fecha = Column(Date, nullable=False, index=True)
+    hora = Column(Time, nullable=True)
+    estado = Column(String, nullable=False, default="agendada")
+    sin_cita = Column(Boolean, default=False)
+    estudios = Column(Text, nullable=False)            # JSON: ["CRTS", "ACR", "EGO"]
+    id_peticion = Column(String, nullable=True, index=True)
+    fecha_consulta = Column(Date, nullable=True)
+    servicio = Column(String, nullable=True)           # consultorio o servicio que la envió
+    notas = Column(Text, nullable=True)
+    llegada_at = Column(DateTime(timezone=True), nullable=True)
+    recordatorio_enviado_at = Column(DateTime(timezone=True), nullable=True)
+    creado_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+
+    paciente = relationship("Paciente")
+    muestras = relationship("Muestra", back_populates="cita", order_by="Muestra.id")
+
+
+class Muestra(Base):
+    """
+    Muestra física (tubo o frasco) de una cita, identificada por el código de barras de su etiqueta.
+
+    Estados: pendiente (etiqueta generada) -> tomada -> recibida (en el área) -> con_resultado
+    (llegó su resultado de Vitros / UC-1000 / EGO). También: rechazada (con motivo) o perdida.
+    """
+    __tablename__ = "muestras"
+
+    id = Column(Integer, primary_key=True, index=True)
+    cita_id = Column(Integer, ForeignKey("citas.id"), nullable=False, index=True)
+    paciente_id = Column(Integer, ForeignKey("pacientes.id"), nullable=False, index=True)
+    codigo = Column(String, unique=True, index=True, nullable=True)
+    tipo = Column(String, nullable=False)              # suero | orina
+    estado = Column(String, nullable=False, default="pendiente")
+    tomada_at = Column(DateTime(timezone=True), nullable=True)
+    tomada_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    recibida_at = Column(DateTime(timezone=True), nullable=True)
+    recibida_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    resultado_at = Column(DateTime(timezone=True), nullable=True)
+    motivo = Column(Text, nullable=True)               # motivo de rechazo o de pérdida
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    cita = relationship("Cita", back_populates="muestras")
+    paciente = relationship("Paciente")
+    eventos = relationship("MuestraEvento", back_populates="muestra", order_by="MuestraEvento.id")
+
+
+class MuestraEvento(Base):
+    """Bitácora de la cadena de custodia de una muestra (quién hizo qué y cuándo)."""
+    __tablename__ = "muestra_eventos"
+
+    id = Column(Integer, primary_key=True, index=True)
+    muestra_id = Column(Integer, ForeignKey("muestras.id"), nullable=False, index=True)
+    evento = Column(String, nullable=False)   # etiqueta | tomada | recibida | resultado | rechazada | perdida | reimpresion
+    usuario_id = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    detalle = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+    muestra = relationship("Muestra", back_populates="eventos")
