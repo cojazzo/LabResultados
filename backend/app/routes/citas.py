@@ -19,7 +19,8 @@ from sqlalchemy.orm import selectinload
 
 from app.core.security import get_current_user, get_current_user_or_system
 from app.database import get_db
-from app.models import AgendaFranja, Cita, Muestra, MuestraEvento, Paciente, PreRegistro, User
+from app.models import (AgendaFranja, AgendaParametro, Cita, CupoEspecial, Muestra, MuestraEvento, Paciente,
+                        PreRegistro, User)
 from app.services.citas import (
     ESTADOS_ABIERTOS, ESTUDIOS, HORAS_ALERTA, HORAS_ALERTA_SIN_TOMA, TIPOS_MUESTRA, actualizar_estado_cita, ahora,
     crear_muestras, estudios_de, generar_etiquetas_pdf, horas_desde, indicaciones_de, normalizar_estudios,
@@ -28,6 +29,7 @@ from app.services.citas import (
 from app.services.peticiones import normalizar_peticion, vincular_peticion
 from app.services.identidad import curp_valida
 from app.services.registro_paciente import aplicar_datos
+from app.services.reglas_autorregistro import CLAVE_CUPO, CLAVE_DIAS_MIN, cargar_reglas
 from app.utils.validators import nombre_completo_paciente
 
 router_agenda = APIRouter(prefix="/agenda", tags=["Citas y agenda"])
@@ -98,6 +100,7 @@ class CitaOut(BaseModel):
     canal: str = "recepcion"
     folio: Optional[str] = None
     datos_por_revisar: bool = False
+    alerta_curp: List[str] = Field(default_factory=list, description="Partes del nombre que no cuadran con la CURP")
     muestras: List[MuestraOut] = []
 
 
@@ -150,6 +153,15 @@ def _muestra_out(m: Muestra) -> MuestraOut:
     )
 
 
+def _alerta_curp(c: Cita) -> List[str]:
+    if not c.preregistro or c.estado != "agendada":
+        return []
+    try:
+        return json.loads(c.preregistro.datos).get("alerta_curp") or []
+    except (ValueError, AttributeError):
+        return []
+
+
 def _cita_out(c: Cita) -> CitaOut:
     p = c.paciente
     return CitaOut(
@@ -161,6 +173,7 @@ def _cita_out(c: Cita) -> CitaOut:
         canal=c.canal or "recepcion",
         folio=c.preregistro.folio if c.preregistro else None,
         datos_por_revisar=bool(c.preregistro and c.preregistro.estado == "por_revisar"),
+        alerta_curp=_alerta_curp(c),
     )
 
 
@@ -268,6 +281,70 @@ async def guardar_franjas(franjas: List[FranjaIn], db: AsyncSession = Depends(ge
         db.add(AgendaFranja(**f.model_dump()))
     await db.commit()
     return await listar_franjas(db, user)
+
+
+# ── Reglas del autorregistro en línea ──────────────────────────────────────────
+
+class PeriodoCupo(BaseModel):
+    fecha_inicio: date
+    fecha_fin: date
+    cupo_diario: int = Field(..., ge=0, le=500)
+    motivo: Optional[str] = Field(None, max_length=120)
+
+
+class ReglasAutorregistroIn(BaseModel):
+    cupo_diario: int = Field(..., ge=0, le=500, description="Autorregistros por día fuera de los periodos")
+    dias_habiles_min: int = Field(..., ge=0, le=20, description="Días hábiles de anticipación")
+    periodos: List[PeriodoCupo] = Field(default_factory=list)
+
+
+async def _reglas_out(db: AsyncSession) -> dict:
+    r = await cargar_reglas(db)
+    hoy = date.today()
+    vigente = r.periodo_de(hoy)
+    return {
+        "cupo_diario": r.cupo_diario, "dias_habiles_min": r.dias_habiles_min,
+        "periodos": [{"id": p.id, "fecha_inicio": p.fecha_inicio, "fecha_fin": p.fecha_fin,
+                      "cupo_diario": p.cupo_diario, "motivo": p.motivo} for p in r.periodos if p.fecha_fin >= hoy],
+        "hoy": {"cupo_diario": r.cupo_de(hoy), "periodo": vigente.motivo if vigente else None},
+    }
+
+
+@router_agenda.get("/autorregistro")
+async def ver_reglas_autorregistro(db: AsyncSession = Depends(get_db), _u: User = Depends(get_current_user)):
+    """Cupo diario normal, anticipación mínima y periodos especiales vigentes o futuros."""
+    return await _reglas_out(db)
+
+
+@router_agenda.put("/autorregistro")
+async def guardar_reglas_autorregistro(payload: ReglasAutorregistroIn, db: AsyncSession = Depends(get_db),
+                                       user: User = Depends(get_current_user)):
+    """Reemplaza las reglas. Las citas ya agendadas no se tocan: un cupo menor solo frena registros nuevos."""
+    _solo_admin(user)
+    periodos = sorted(payload.periodos, key=lambda p: p.fecha_inicio)
+    for i, p in enumerate(periodos):
+        if p.fecha_fin < p.fecha_inicio:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                detail=f"Periodo del {p.fecha_inicio:%d/%m/%Y}: la fecha final es anterior a la inicial")
+        if i and p.fecha_inicio <= periodos[i - 1].fecha_fin:
+            raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY,
+                                detail=f"Los periodos del {periodos[i - 1].fecha_inicio:%d/%m/%Y} y del "
+                                       f"{p.fecha_inicio:%d/%m/%Y} se enciman")
+    for clave, valor in ((CLAVE_CUPO, payload.cupo_diario), (CLAVE_DIAS_MIN, payload.dias_habiles_min)):
+        fila = await db.get(AgendaParametro, clave)
+        if fila:
+            fila.valor, fila.actualizado_por = str(valor), user.id
+        else:
+            db.add(AgendaParametro(clave=clave, valor=str(valor), actualizado_por=user.id))
+    # Los periodos ya terminados se conservan como historial; se reemplazan los vigentes y futuros
+    for actual in (await db.execute(select(CupoEspecial).where(CupoEspecial.fecha_fin >= date.today()))).scalars():
+        await db.delete(actual)
+    await db.flush()
+    for p in periodos:
+        if p.fecha_fin >= date.today():
+            db.add(CupoEspecial(**p.model_dump()))
+    await db.commit()
+    return await _reglas_out(db)
 
 
 @router_agenda.get("/disponibilidad")

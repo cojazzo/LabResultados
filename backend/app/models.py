@@ -447,3 +447,28 @@ class PreRegistro(Base):
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     cita = relationship("Cita", back_populates="preregistro")
+
+
+class AgendaParametro(Base):
+    """Ajustes de la agenda que el laboratorio cambia desde el panel (p. ej. el cupo diario de autorregistro)."""
+    __tablename__ = "agenda_parametros"
+
+    clave = Column(String, primary_key=True)
+    valor = Column(String, nullable=False)
+    actualizado_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
+
+
+class CupoEspecial(Base):
+    """
+    Periodo con otro cupo diario de autorregistro (campaña: más lugares; vacaciones: 0 = sin registro en línea).
+    Fuera de los periodos rige el cupo normal.
+    """
+    __tablename__ = "agenda_cupos_especiales"
+
+    id = Column(Integer, primary_key=True, index=True)
+    fecha_inicio = Column(Date, nullable=False, index=True)
+    fecha_fin = Column(Date, nullable=False)
+    cupo_diario = Column(Integer, nullable=False)
+    motivo = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())

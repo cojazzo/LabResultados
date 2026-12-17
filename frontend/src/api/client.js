@@ -216,6 +216,8 @@ export const getIndicadoresCitas = (params = {}) => client.get('/citas/indicador
 
 export const getFranjas = () => client.get('/agenda/franjas')
 export const guardarFranjas = (franjas) => client.put('/agenda/franjas', franjas)
+export const getReglasAutorregistro = () => client.get('/agenda/autorregistro')
+export const guardarReglasAutorregistro = (reglas) => client.put('/agenda/autorregistro', reglas)
 export const getDisponibilidad = (params = {}) => client.get('/agenda/disponibilidad', { params })
 
 export const escanearMuestra = (codigo, accion) => client.post('/muestras/escaneo', { codigo, accion })

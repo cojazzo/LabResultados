@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import {
-  CalendarCheck, CalendarClock, CalendarX, Clock, DoorOpen, Plus, Printer, Search, Settings, Trash2, UserPlus, X,
+  CalendarCheck, CalendarClock, CalendarX, Clock, DoorOpen, Globe, Plus, Printer, Search, Settings, Trash2, UserPlus, X,
 } from 'lucide-react'
 import api, {
   actualizarCita, cerrarDiaCitas, crearCita, getCitas, getCitasCatalogo, getDisponibilidad, getEtiquetasCita,
-  getFranjas, getPreregistroCita, guardarFranjas, registrarLlegada, revisarPreregistroCita,
+  getFranjas, getPreregistroCita, getReglasAutorregistro, guardarFranjas, guardarReglasAutorregistro, registrarLlegada, revisarPreregistroCita,
 } from '../api/client.js'
 import Modal from '../components/Modal.jsx'
 import LoadingSkeleton from '../components/LoadingSkeleton.jsx'
@@ -359,6 +359,12 @@ function ModalLlegada({ cita, catalogo, onCerrar, onGuardada }) {
           <p className="text-xs text-slate-600 mt-1">{cita.estudios.map((c) => nombres[c] || c).join(' · ')}</p>
           {cita.folio && <p className="text-xs text-teal-700 mt-1">Autorregistro · folio <span className="font-mono">{cita.folio}</span></p>}
         </div>
+        {cita.alerta_curp?.length > 0 && (
+          <div className="p-3 rounded-xl border border-red-200 bg-red-50 text-xs text-red-800">
+            <span className="font-semibold">Verifica la CURP con su identificación:</span> no coincide con el{' '}
+            {cita.alerta_curp.join(' ni con el ')} que escribió. La persona confirmó que era correcta al registrarse.
+          </div>
+        )}
         {cita.datos_por_revisar && (
           <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 space-y-2">
             <p className="text-sm font-semibold text-amber-800">Datos enviados en el autorregistro</p>
@@ -523,6 +529,102 @@ function ModalHorarios({ onCerrar }) {
   )
 }
 
+// ── Modal: reglas del registro en línea ─────────────────────────────────────────
+
+function ModalAutorregistro({ onCerrar }) {
+  const notify = useNotification()
+  const [reglas, setReglas] = useState(null)
+  const [guardando, setGuardando] = useState(false)
+
+  useEffect(() => {
+    getReglasAutorregistro()
+      .then((r) => setReglas(r.data))
+      .catch(() => notify.error('No se pudieron cargar las reglas del registro en línea.'))
+  }, [])
+
+  const cambiar = (clave, valor) => setReglas((r) => ({ ...r, [clave]: valor }))
+  const cambiarPeriodo = (i, clave, valor) =>
+    setReglas((r) => ({ ...r, periodos: r.periodos.map((p, j) => (j === i ? { ...p, [clave]: valor } : p)) }))
+  const agregarPeriodo = () =>
+    setReglas((r) => ({ ...r, periodos: [...r.periodos, { fecha_inicio: hoyISO(), fecha_fin: hoyISO(), cupo_diario: 20, motivo: 'Campaña' }] }))
+
+  const guardar = async () => {
+    setGuardando(true)
+    try {
+      const res = await guardarReglasAutorregistro({
+        cupo_diario: Number(reglas.cupo_diario),
+        dias_habiles_min: Number(reglas.dias_habiles_min),
+        periodos: reglas.periodos.map((p) => ({
+          fecha_inicio: p.fecha_inicio, fecha_fin: p.fecha_fin, cupo_diario: Number(p.cupo_diario), motivo: p.motivo || null,
+        })),
+      })
+      setReglas(res.data)
+      notify.success('Reglas del registro en línea guardadas.')
+      onCerrar()
+    } catch (err) {
+      notify.error(mensajeError(err, 'No se pudieron guardar las reglas.'))
+    } finally {
+      setGuardando(false)
+    }
+  }
+
+  return (
+    <Modal open onClose={onCerrar} size="lg" title="Registro en línea (autorregistro)">
+      {!reglas ? <LoadingSkeleton count={2} /> : (
+        <div className="space-y-4">
+          <div className="p-3 rounded-xl bg-teal-50 text-sm text-teal-900">
+            Hoy se aceptan <span className="font-semibold">{reglas.hoy.cupo_diario}</span> registros en línea por día
+            {reglas.hoy.periodo ? <> ({reglas.hoy.periodo})</> : ' (cupo normal)'}.
+          </div>
+          <div className="flex flex-wrap gap-4">
+            <div>
+              <label className={etiquetaCampo}>Cupo normal por día</label>
+              <input type="number" min={0} max={500} value={reglas.cupo_diario} onChange={(e) => cambiar('cupo_diario', e.target.value)} className={`${campoBase} w-28`} />
+            </div>
+            <div>
+              <label className={etiquetaCampo}>Anticipación mínima</label>
+              <div className="flex items-center gap-2">
+                <input type="number" min={0} max={20} value={reglas.dias_habiles_min} onChange={(e) => cambiar('dias_habiles_min', e.target.value)} className={`${campoBase} w-20`} />
+                <span className="text-xs text-slate-500">días hábiles</span>
+              </div>
+            </div>
+          </div>
+          <div>
+            <p className={etiquetaCampo}>Periodos especiales</p>
+            <p className="text-xs text-slate-500 mb-2">
+              Campañas con más lugares, o 0 para cerrar el registro en línea esos días (vacaciones, inventario).
+              Al terminar el periodo vuelve el cupo normal.
+            </p>
+            <div className="space-y-2">
+              {reglas.periodos.map((p, i) => (
+                <div key={i} className="flex flex-wrap items-center gap-2">
+                  <input type="date" value={p.fecha_inicio} onChange={(e) => cambiarPeriodo(i, 'fecha_inicio', e.target.value)} className={`${campoBase} w-40`} />
+                  <span className="text-slate-400 text-sm">al</span>
+                  <input type="date" value={p.fecha_fin} onChange={(e) => cambiarPeriodo(i, 'fecha_fin', e.target.value)} className={`${campoBase} w-40`} />
+                  <input type="number" min={0} max={500} value={p.cupo_diario} onChange={(e) => cambiarPeriodo(i, 'cupo_diario', e.target.value)} className={`${campoBase} w-20`} title="Registros por día" />
+                  <span className="text-xs text-slate-400">por día</span>
+                  <input value={p.motivo || ''} onChange={(e) => cambiarPeriodo(i, 'motivo', e.target.value)} placeholder="Motivo" className={`${campoBase} w-40`} />
+                  <button type="button" onClick={() => setReglas((r) => ({ ...r, periodos: r.periodos.filter((_, j) => j !== i) }))} className="p-2 text-slate-400 hover:text-red-500">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+              {reglas.periodos.length === 0 && <p className="text-sm text-slate-400">Sin periodos especiales.</p>}
+            </div>
+          </div>
+          <p className="text-xs text-slate-500">
+            Bajar el cupo no cancela citas ya agendadas: solo frena registros nuevos.
+          </p>
+          <div className="flex justify-between gap-2 pt-2 border-t border-slate-100">
+            <button type="button" onClick={agregarPeriodo} className={botonSecundario}><Plus className="w-4 h-4" /> Periodo</button>
+            <button type="button" disabled={guardando} onClick={guardar} className={botonPrimario}>Guardar</button>
+          </div>
+        </div>
+      )}
+    </Modal>
+  )
+}
+
 // ── Página ────────────────────────────────────────────────────────────────────
 
 export default function CitasPage() {
@@ -642,6 +744,11 @@ export default function CitasPage() {
               <Settings className="w-4 h-4" /> Horarios
             </button>
           )}
+          {esAdmin && (
+            <button onClick={() => setModal({ tipo: 'autorregistro' })} className={botonSecundario}>
+              <Globe className="w-4 h-4" /> Registro en línea
+            </button>
+          )}
           {fecha <= hoyISO() && (
             <button onClick={cerrarDia} className={botonSecundario} title="Marcar como 'No asistió' a quien no llegó">
               <CalendarX className="w-4 h-4" /> Cerrar día
@@ -704,6 +811,9 @@ export default function CitasPage() {
                       {c.sin_cita && <span className="text-[10px] font-semibold text-amber-600 uppercase">sin cita</span>}
                       {c.canal === 'autorregistro' && (
                         <span className="block text-[10px] font-semibold text-teal-700 uppercase" title={`Folio ${c.folio}`}>en línea</span>
+                      )}
+                      {c.alerta_curp?.length > 0 && (
+                        <span className="block text-[10px] font-semibold text-red-600 uppercase">verificar curp</span>
                       )}
                       {c.datos_por_revisar && (
                         <span className="block text-[10px] font-semibold text-amber-600 uppercase">datos por revisar</span>
@@ -770,6 +880,7 @@ export default function CitasPage() {
       {modal?.tipo === 'llegada' && <ModalLlegada cita={modal.cita} catalogo={catalogo} onCerrar={cerrarModal} onGuardada={(c) => { setModal(null); if (c.fecha === fecha) cargar(); else setFecha(c.fecha) }} />}
       {modal?.tipo === 'reprogramar' && <ModalReprogramar cita={modal.cita} onCerrar={cerrarModal} onGuardada={trasGuardar} />}
       {modal?.tipo === 'horarios' && <ModalHorarios onCerrar={() => { setModal(null); cargar() }} />}
+      {modal?.tipo === 'autorregistro' && <ModalAutorregistro onCerrar={() => setModal(null)} />}
     </div>
   )
 }

@@ -4,9 +4,11 @@ Autorregistro público: catálogos del cuestionario, CURP, días hábiles y foli
 Las opciones del cuestionario son las mismas del Google Forms "2025 Formulario Tamizaje CHMH" y se guardan con el
 mismo texto, para que las estadísticas sigan agrupando igual.
 """
+import re
 import secrets
+import unicodedata
 from datetime import date, timedelta
-from typing import Iterable, Optional, Set
+from typing import Iterable, List, Optional, Set
 
 from app.services.identidad import curp_valida
 
@@ -129,3 +131,64 @@ def codigo_barras_svg(valor: str) -> str:
     dibujo = createBarcodeDrawing("Code128", value=valor, barHeight=14 * mm, barWidth=0.45 * mm, humanReadable=False)
     svg = renderSVG.drawToString(dibujo)
     return svg[svg.index("<svg"):]
+
+
+# ── Coherencia CURP ↔ nombre (reglas de RENAPO para las posiciones 1-4 y 14-16) ─────────────────────────────
+# No consulta RENAPO: detecta una CURP ajena o mal escrita comparándola con el nombre capturado. Es un aviso para
+# revisar con la identificación, no un rechazo (hay CURP antiguas o con errores de origen).
+
+_PARTICULAS = {"DA", "DAS", "DE", "DEL", "DER", "DI", "DIE", "DD", "EL", "LA", "LOS", "LAS", "LE", "LES",
+               "MAC", "MC", "VAN", "VON", "Y"}
+_NOMBRES_COMUNES = {"MARIA", "MA", "MA.", "M", "M.", "JOSE", "J", "J."}
+_VOCALES = "AEIOU"
+
+
+def _limpio(texto: str) -> List[str]:
+    t = unicodedata.normalize("NFD", (texto or "").upper().replace("Ñ", "\x00"))
+    t = "".join(c for c in t if unicodedata.category(c) != "Mn").replace("\x00", "Ñ")
+    t = re.sub(r"[^A-ZÑ. ]", " ", t)
+    palabras = [p for p in t.split() if p.strip(".")]
+    sin_part = [p for p in palabras if p not in _PARTICULAS]
+    return sin_part or palabras
+
+
+def _nombre_curp(nombre: str) -> str:
+    partes = _limpio(nombre)
+    if len(partes) > 1 and partes[0] in _NOMBRES_COMUNES:
+        partes = partes[1:]
+    return partes[0].replace(".", "") if partes else ""
+
+
+def _primera_vocal_interna(p: str) -> str:
+    return next((c for c in p[1:] if c in _VOCALES), "X")
+
+
+def _primera_consonante_interna(p: str) -> str:
+    c = next((c for c in p[1:] if c.isalpha() and c not in _VOCALES), "X")
+    return "X" if c == "Ñ" else c
+
+
+def _inicial(p: str) -> str:
+    return "X" if not p or p[0] == "Ñ" else p[0]
+
+
+def discrepancias_curp(curp: str, nombre: str, ap_paterno: str, ap_materno: Optional[str]) -> List[str]:
+    """Partes del nombre que no corresponden a la CURP: [] si coincide."""
+    curp = (curp or "").upper()
+    if len(curp) != 18:
+        return []
+    pat = "".join(_limpio(ap_paterno)[:1])
+    mat = "".join(_limpio(ap_materno or "")[:1])
+    nom = _nombre_curp(nombre)
+    if not pat or not nom:
+        return []
+    fallas = []
+    # Posición 2 puede ser X por "palabra inconveniente": se acepta X ahí
+    if curp[0] != _inicial(pat) or curp[13] != _primera_consonante_interna(pat) \
+            or curp[1] not in (_primera_vocal_interna(pat), "X"):
+        fallas.append("apellido paterno")
+    if curp[2] != (_inicial(mat) if mat else "X") or curp[14] != (_primera_consonante_interna(mat) if mat else "X"):
+        fallas.append("apellido materno")
+    if curp[3] != _inicial(nom) or curp[15] != _primera_consonante_interna(nom):
+        fallas.append("nombre")
+    return fallas

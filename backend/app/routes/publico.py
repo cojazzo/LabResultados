@@ -5,7 +5,7 @@ API pública del autorregistro (sin sesión). Es lo único que se expone por el 
 - GET  /publico/registro/disponibilidad  días y horarios que se pueden elegir
 - POST /publico/registro                 datos + cita elegida -> folio del comprobante
 
-Reglas: la primera fecha es hoy + PUBLICO_DIAS_HABILES_MIN días hábiles; máximo PUBLICO_CUPO_DIARIO citas por
+Reglas (editables en Citas → Horarios): la primera fecha es hoy + N días hábiles; máximo un cupo de citas por
 autorregistro por día (además del cupo de cada franja). Solo escribe: nunca devuelve datos de otras personas ni
 indica si una CURP está registrada. Si la CURP ya existe, el perfil NO se modifica: los datos quedan por revisar en
 recepción.
@@ -28,10 +28,11 @@ from app.models import AgendaFranja, Cita, Paciente, PreRegistro
 from app.routes.citas import DIAS, _cita_activa
 from app.services.autorregistro import (
     COCINA_AGUA, DERECHOHABIENCIA, ESTADOS, NINGUN_PADECIMIENTO, PADECIMIENTOS, TIPOS_AGUA, codigo_barras_svg,
-    datos_de_curp, dias_inhabiles, es_habil, nuevo_folio, sumar_dias_habiles,
+    datos_de_curp, dias_inhabiles, discrepancias_curp, es_habil, nuevo_folio, sumar_dias_habiles,
 )
 from app.services.citas import ESTUDIOS, indicaciones_de
 from app.services.identidad import ResolvedorIdentidad
+from app.services.reglas_autorregistro import cargar_reglas
 from app.services.registro_paciente import aplicar_datos
 from app.utils.validators import normalizar_estatura_cm, normalizar_peso_kg, validate_email
 
@@ -76,7 +77,8 @@ async def _disponibilidad(db: AsyncSession) -> dict:
     s = get_settings()
     inhabiles = dias_inhabiles(s.PUBLICO_DIAS_INHABILES)
     hoy = date.today()
-    primero = sumar_dias_habiles(hoy, s.PUBLICO_DIAS_HABILES_MIN, inhabiles)
+    reglas = await cargar_reglas(db)
+    primero = sumar_dias_habiles(hoy, reglas.dias_habiles_min, inhabiles)
     ultimo = hoy + timedelta(days=s.PUBLICO_DIAS_MAX)
 
     franjas = (await db.execute(select(AgendaFranja).where(AgendaFranja.activa.is_(True))
@@ -93,7 +95,7 @@ async def _disponibilidad(db: AsyncSession) -> dict:
         if es_habil(d, inhabiles) and (not franjas or por_dia.get(d.weekday())):
             del_dia = [c for c in citas if c.fecha == d]
             publicas = sum(1 for c in del_dia if c.canal == "autorregistro")
-            if publicas < s.PUBLICO_CUPO_DIARIO:
+            if publicas < reglas.cupo_de(d):
                 horarios = []
                 for f in por_dia.get(d.weekday(), []):
                     ocupados = sum(1 for c in del_dia if not c.sin_cita and c.hora is not None
@@ -137,6 +139,7 @@ class RegistroPublico(BaseModel):
     servicio: Optional[str] = Field(None, max_length=80, description="Consultorio que entregó la liga")
     consentimientos: ConsentimientosPublico = Field(default_factory=ConsentimientosPublico)
     acepta_aviso: bool = False
+    curp_confirmada: bool = Field(False, description="La persona confirma su CURP aunque no coincida con el nombre")
     sitio_web: Optional[str] = Field(None, max_length=200, description="Campo trampa: debe venir vacío")
 
 
@@ -189,6 +192,11 @@ async def registrar(payload: RegistroPublico, request: Request, db: AsyncSession
     curp_info = datos_de_curp(payload.curp)
     if not curp_info:
         raise _invalido("La CURP no es válida. Revísala con tu acta o en gob.mx/curp.")
+    alerta_curp = discrepancias_curp(curp_info["curp"], payload.nombre, payload.apellido_paterno,
+                                     payload.apellido_materno)
+    if alerta_curp and not payload.curp_confirmada:
+        raise _invalido(f"La CURP no coincide con tu {' y '.join(alerta_curp)}. Revisa que sea la tuya y que el "
+                        "nombre esté escrito como en tu acta.")
     telefono = re.sub(r"\D", "", payload.telefono)
     if len(telefono) != 10:
         raise _invalido("El teléfono debe tener 10 dígitos.")
@@ -283,7 +291,7 @@ async def registrar(payload: RegistroPublico, request: Request, db: AsyncSession
     while (await db.execute(select(func.count(PreRegistro.id)).where(PreRegistro.folio == folio))).scalar():
         folio = nuevo_folio()
     db.add(PreRegistro(folio=folio, cita_id=cita.id, paciente_id=paciente.id, curp=curp, estado=estado_pre,
-                       datos=json.dumps(datos, default=str, ensure_ascii=False)))
+                       datos=json.dumps({**datos, "alerta_curp": alerta_curp}, default=str, ensure_ascii=False)))
     await db.commit()
 
     return {

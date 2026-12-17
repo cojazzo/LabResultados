@@ -27,6 +27,37 @@ function leerCurp(valor) {
   return { curp, nacimiento: nac, sexo: curp[10] === 'H' ? 'Hombre' : 'Mujer', edad }
 }
 
+// Misma regla que el backend (services/autorregistro.discrepancias_curp): letras 1-4 y consonantes 14-16 de RENAPO
+const PARTICULAS = new Set(['DA', 'DAS', 'DE', 'DEL', 'DER', 'DI', 'DIE', 'DD', 'EL', 'LA', 'LOS', 'LAS', 'LE', 'LES', 'MAC', 'MC', 'VAN', 'VON', 'Y'])
+const NOMBRES_COMUNES = new Set(['MARIA', 'MA', 'MA.', 'M', 'M.', 'JOSE', 'J', 'J.'])
+const palabrasCurp = (t) => {
+  const limpio = (t || '').toUpperCase().replace(/Ñ/g, '\u0000').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\u0000/g, 'Ñ').replace(/[^A-ZÑ. ]/g, ' ')
+  const palabras = limpio.split(/\s+/).filter((p) => p.replace(/\./g, ''))
+  const sin = palabras.filter((p) => !PARTICULAS.has(p))
+  return sin.length ? sin : palabras
+}
+const inicial = (p) => (!p || p[0] === 'Ñ' ? 'X' : p[0])
+const vocalInterna = (p) => [...p.slice(1)].find((c) => 'AEIOU'.includes(c)) || 'X'
+const consonanteInterna = (p) => {
+  const c = [...p.slice(1)].find((x) => /[A-ZÑ]/.test(x) && !'AEIOU'.includes(x)) || 'X'
+  return c === 'Ñ' ? 'X' : c
+}
+function discrepanciasCurp(curp, nombre, apPat, apMat) {
+  if (!curp || curp.length !== 18) return []
+  const pat = palabrasCurp(apPat)[0] || ''
+  const mat = palabrasCurp(apMat)[0] || ''
+  let noms = palabrasCurp(nombre)
+  if (noms.length > 1 && NOMBRES_COMUNES.has(noms[0])) noms = noms.slice(1)
+  const nom = (noms[0] || '').replace(/\./g, '')
+  if (!pat || !nom) return []
+  const fallas = []
+  if (curp[0] !== inicial(pat) || curp[13] !== consonanteInterna(pat) || ![vocalInterna(pat), 'X'].includes(curp[1])) fallas.push('apellido paterno')
+  if (curp[2] !== (mat ? inicial(mat) : 'X') || curp[14] !== (mat ? consonanteInterna(mat) : 'X')) fallas.push('apellido materno')
+  if (curp[3] !== inicial(nom) || curp[15] !== consonanteInterna(nom)) fallas.push('nombre')
+  return fallas
+}
+
 const fechaLarga = (iso) => mayuscula(
   new Date(`${iso}T00:00:00`).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }))
 const mayuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1)
@@ -37,7 +68,7 @@ const VACIO = {
   peso: '', estatura: '', derechohabiencia: '', derechohabiencia_otro: '', toma_suplemento: '', suplemento: '',
   tipo_agua: '', cocina_agua_llave: '', padecimientos: [], padecimiento_otro: '',
   fecha: '', hora: '', whatsapp: true, email_consent: false, entrega_resultados: true, acepta_aviso: false,
-  sitio_web: '',
+  curp_confirmada: false, sitio_web: '',
 }
 
 const entrada = 'w-full px-4 py-3 text-base bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600'
@@ -99,6 +130,10 @@ export default function RegistroPublicoPage() {
   }, [paso, comprobante])
 
   const curp = useMemo(() => leerCurp(f.curp), [f.curp])
+  const fallasCurp = useMemo(
+    () => (curp ? discrepanciasCurp(curp.curp, f.nombre, f.apellido_paterno, f.apellido_materno) : []),
+    [curp, f.nombre, f.apellido_paterno, f.apellido_materno],
+  )
   const cambiar = (campo, valor) => {
     setF((x) => ({ ...x, [campo]: valor }))
     setErrores((e) => ({ ...e, [campo]: undefined }))
@@ -119,6 +154,7 @@ export default function RegistroPublicoPage() {
       requerido('nombre')
       requerido('apellido_paterno')
       if (!curp) e.curp = 'Revisa tu CURP: son 18 caracteres. Puedes consultarla en gob.mx/curp'
+      else if (fallasCurp.length && !f.curp_confirmada) e.curp = 'Revisa la CURP o confirma que es correcta'
       if (f.telefono.replace(/\D/g, '').length !== 10) e.telefono = 'Escribe 10 dígitos'
       if (f.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) e.email = 'Correo no válido'
     }
@@ -167,7 +203,7 @@ export default function RegistroPublicoPage() {
         tipo_agua: f.tipo_agua, cocina_agua_llave: f.cocina_agua_llave, padecimientos,
         fecha: f.fecha, hora: f.hora || null, servicio,
         consentimientos: { whatsapp: f.whatsapp, email: f.email_consent, entrega_resultados: f.entrega_resultados },
-        acepta_aviso: f.acepta_aviso, sitio_web: f.sitio_web,
+        acepta_aviso: f.acepta_aviso, curp_confirmada: f.curp_confirmada, sitio_web: f.sitio_web,
       })
       setComprobante(res.data)
     } catch (err) {
@@ -285,6 +321,17 @@ export default function RegistroPublicoPage() {
                 onChange={(e) => cambiar('curp', e.target.value.toUpperCase().replace(/[^A-Z0-9Ñ]/g, ''))}
                 autoCapitalize="characters" autoCorrect="off" spellCheck="false"
               />
+              {curp && fallasCurp.length > 0 && (
+                <div className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
+                  <p className="text-sm text-amber-900">
+                    Esta CURP no corresponde a tu {fallasCurp.join(' ni a tu ')} como lo escribiste. Revisa que sea la
+                    tuya y que tu nombre esté escrito como en tu acta de nacimiento.
+                  </p>
+                  <Opcion tipo="checkbox" marcada={f.curp_confirmada} onClick={() => cambiar('curp_confirmada', !f.curp_confirmada)}>
+                    Ya lo revisé: la CURP es mía y está bien escrita
+                  </Opcion>
+                </div>
+              )}
               {curp && (
                 <p className="mt-2 text-sm text-emerald-700 flex items-center gap-1.5">
                   <Check className="w-4 h-4" />

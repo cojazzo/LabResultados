@@ -21,7 +21,7 @@ def formulario(curp, fecha, **extra):
         "estado_residencia": "Aguascalientes", "municipio_residencia": "Aguascalientes", "peso": 70, "estatura": 165,
         "derechohabiencia": "IMSS", "suplemento": "No", "tipo_agua": "agua de la llave", "cocina_agua_llave": "Sí",
         "padecimientos": ["Ningun padecimiento"], "fecha": fecha, "acepta_aviso": True,
-        "consentimientos": {"whatsapp": True},
+        "consentimientos": {"whatsapp": True}, "curp_confirmada": True,
     }
     datos.update(extra)
     return datos
@@ -188,3 +188,72 @@ async def test_perfil_sin_curp_no_se_adopta_sin_revision(client, auth_headers, d
     assert r.status_code == 200, r.text
     await db_session.refresh(perfiles[0])
     assert perfiles[0].identificacion == curp
+
+
+def test_curp_coincide_con_nombre():
+    from app.services.autorregistro import discrepancias_curp
+    # Prueba Sintetica Registro → S I R P … N G R ; de la Cruz / María / Ñ / sin materno
+    assert discrepancias_curp(curp_sintetica("SIRP800315MASNGR0"), "Prueba", "Sintética", "Registro") == []
+    assert discrepancias_curp(curp_sintetica("CUMR800101HASRXL0"), "Raúl", "de la Cruz", "Muñoz") == []
+    assert discrepancias_curp(curp_sintetica("LOHA800101MASPRN0"), "María de los Ángeles", "López",
+                              "Hernández") == []
+    assert discrepancias_curp(curp_sintetica("PEXL800101HASRXS0"), "José Luis", "Pérez", None) == []
+    assert discrepancias_curp(curp_sintetica("SIRP800315MASNGR0"), "Ana", "Sintética", "Registro") == ["nombre"]
+    assert discrepancias_curp(curp_sintetica("SIRP800315MASNGR0"), "Prueba", "Otro", "Registro") == [
+        "apellido paterno"]
+
+
+@pytest.mark.asyncio
+async def test_curp_que_no_coincide_pide_confirmacion(client, auth_headers):
+    fecha = (await client.get("/api/publico/registro/disponibilidad")).json()["dias"][2]["fecha"]
+    ajena = curp_sintetica("SIRP800315MASNGR0")
+    r = await client.post("/api/publico/registro",
+                          json=formulario(ajena, fecha, nombre="Ana", curp_confirmada=False))
+    assert r.status_code == 422 and "no coincide con tu nombre" in r.json()["detail"]
+    publico._envios.clear()
+    r = await client.post("/api/publico/registro", json=formulario(ajena, fecha, nombre="Ana"))
+    assert r.status_code == 201
+    cita = (await client.get("/api/citas", headers=auth_headers, params={"folio": r.json()["folio"]})).json()[0]
+    assert cita["alerta_curp"] == ["nombre"]
+    publico._envios.clear()
+    buena = curp_sintetica("SIRP800316HASNGR0")
+    r = await client.post("/api/publico/registro", json=formulario(buena, fecha, curp_confirmada=False))
+    assert r.status_code == 201, r.text
+
+
+@pytest.mark.asyncio
+async def test_reglas_editables_y_periodos(client, auth_headers):
+    actuales = (await client.get("/api/agenda/autorregistro", headers=auth_headers)).json()
+    assert actuales["cupo_diario"] == 7 and actuales["dias_habiles_min"] == 2
+    disp = (await client.get("/api/publico/registro/disponibilidad")).json()
+    d1, d2 = disp["dias"][3]["fecha"], disp["dias"][4]["fecha"]
+
+    # Periodos encimados: se rechazan
+    r = await client.put("/api/agenda/autorregistro", headers=auth_headers, json={
+        "cupo_diario": 7, "dias_habiles_min": 2,
+        "periodos": [{"fecha_inicio": d1, "fecha_fin": d2, "cupo_diario": 0},
+                     {"fecha_inicio": d2, "fecha_fin": d2, "cupo_diario": 20}]})
+    assert r.status_code == 422
+
+    # d1 cerrado (vacaciones), d2 con 1 lugar (campaña al revés), anticipación de 3 días
+    r = await client.put("/api/agenda/autorregistro", headers=auth_headers, json={
+        "cupo_diario": 7, "dias_habiles_min": 3,
+        "periodos": [{"fecha_inicio": d1, "fecha_fin": d1, "cupo_diario": 0, "motivo": "Vacaciones"},
+                     {"fecha_inicio": d2, "fecha_fin": d2, "cupo_diario": 1, "motivo": "Prueba"}]})
+    assert r.status_code == 200, r.text
+    assert len(r.json()["periodos"]) == 2
+    disp = (await client.get("/api/publico/registro/disponibilidad")).json()
+    from app.services.autorregistro import dias_inhabiles
+    assert disp["primer_dia"] == sumar_dias_habiles(date.today(), 3, dias_inhabiles("")).isoformat()
+    fechas = [d["fecha"] for d in disp["dias"]]
+    assert d1 not in fechas and d2 in fechas
+    r = await client.post("/api/publico/registro", json=formulario(curp_sintetica("XEXX900101HASRRJ0"), d2))
+    assert r.status_code == 201, r.text
+    publico._envios.clear()
+    r = await client.post("/api/publico/registro", json=formulario(curp_sintetica("XEXX900102HASRRJ0"), d2))
+    assert r.status_code == 409
+
+    # Solo administradores cambian las reglas; se restablecen para las demás pruebas
+    r = await client.put("/api/agenda/autorregistro", headers=auth_headers,
+                         json={"cupo_diario": 7, "dias_habiles_min": 2, "periodos": []})
+    assert r.status_code == 200 and r.json()["periodos"] == []
