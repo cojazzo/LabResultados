@@ -376,17 +376,18 @@ export default function RegistroPublicoPage() {
 
       {paso === 0 && (
         <>
-          <div className="relative overflow-hidden rounded-[28px] bg-[#0B2545] text-white px-[22px] pt-6 pb-[22px] flex flex-col gap-3.5">
+          <div className="relative overflow-hidden rounded-[28px] bg-[#0B2545] text-white px-[22px] lg:px-9 pt-6 lg:pt-9 pb-[22px] lg:pb-9 flex flex-col gap-3.5">
             <div aria-hidden="true" className="absolute -right-14 -top-14 w-[190px] h-[190px] rounded-full opacity-45" style={{ background: ACENTO }} />
             <div aria-hidden="true" className="absolute right-[26px] -bottom-[30px] w-20 h-20 rounded-full bg-[#E8664F] opacity-90" />
             <div className="absolute right-3.5 top-[18px]"><Rinones size={92} relleno /></div>
             <span className="relative self-start px-3 py-1.5 rounded-full bg-white/15 text-xs font-bold tracking-wider uppercase">Tamizaje renal</span>
-            <h1 className="relative max-w-[220px] text-[30px] leading-[1.12] font-extrabold tracking-tight">Cuida tus riñones a tiempo</h1>
-            <p className="relative max-w-[290px] text-[15px] leading-normal text-white/85">
+            <h1 className="relative max-w-[220px] lg:max-w-[440px] text-[30px] lg:text-[40px] leading-[1.12] font-extrabold tracking-tight">Cuida tus riñones a tiempo</h1>
+            <p className="relative max-w-[290px] lg:max-w-[460px] text-[15px] lg:text-[17px] leading-normal text-white/85">
               La enfermedad renal casi no da síntomas al principio. Una prueba sencilla puede detectarla a tiempo.
             </p>
           </div>
 
+          <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:items-start">
           <div className="flex flex-col gap-2.5">
             <h2 className="text-[17px] font-extrabold">¿Por qué hacerte la prueba?</h2>
             <div className="bg-white rounded-[22px] px-4 py-1.5">
@@ -424,6 +425,7 @@ export default function RegistroPublicoPage() {
               ))}
             </div>
           </div>
+          </div>
 
           <div className="flex flex-col gap-2.5">
             <h2 className="text-[17px] font-extrabold">Así de fácil</h2>
@@ -431,7 +433,7 @@ export default function RegistroPublicoPage() {
               {['Registra tus datos', 'Elige día y hora', 'Presenta tu folio'].map((t, i) => (
                 <div key={t} className="bg-white rounded-[18px] px-3 py-3.5 flex flex-col gap-2">
                   <span className="w-7 h-7 rounded-full bg-[#0B2545] text-white text-[13px] font-extrabold flex items-center justify-center">{i + 1}</span>
-                  <p className="text-[13px] font-bold leading-tight">{t}</p>
+                  <p className="text-[13px] lg:text-[15px] font-bold leading-tight">{t}</p>
                 </div>
               ))}
             </div>
@@ -458,7 +460,7 @@ export default function RegistroPublicoPage() {
       )}
 
       {paso === 1 && (
-        <div className="bg-white rounded-[22px] p-[18px] flex flex-col gap-4">
+        <div className="bg-white rounded-[22px] p-[18px] lg:p-7 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:gap-x-5 lg:gap-y-5 lg:items-start">
           <Campo label="Nombre(s)" error={errores.nombre}>
             <input className={entrada} value={f.nombre} onChange={(e) => cambiar('nombre', e.target.value)} autoComplete="given-name" />
           </Campo>
@@ -527,7 +529,7 @@ export default function RegistroPublicoPage() {
       )}
 
       {paso === 2 && (
-        <div className="bg-white rounded-[22px] p-[18px] flex flex-col gap-4">
+        <div className="bg-white rounded-[22px] p-[18px] lg:p-7 flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:gap-x-5 lg:gap-y-5 lg:items-start lg:[&>label:first-child]:col-span-2">
           <Campo label="Calle, número y colonia" error={errores.domicilio}>
             <textarea className={`${entrada} h-auto py-3.5 leading-snug resize-none`} rows={3}
               value={f.domicilio} onChange={(e) => cambiar('domicilio', e.target.value)} autoComplete="street-address" />
@@ -557,8 +559,8 @@ export default function RegistroPublicoPage() {
       )}
 
       {paso === 3 && (
-        <>
-          <div className="grid grid-cols-2 gap-2.5 -mt-1">
+        <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-4 lg:items-start">
+          <div className="grid grid-cols-2 gap-2.5 -mt-1 lg:mt-0 lg:col-span-2">
             {[['peso', 'Peso', 'kg', '70', 'decimal'], ['estatura', 'Estatura', 'cm', '165', 'numeric']].map(([campo, label, unidad, ph, modo]) => (
               <label key={campo} className="bg-white rounded-[20px] px-4 py-3.5 flex flex-col gap-1 text-[13px] font-bold text-[#4A5B70]">
                 {label}
@@ -628,7 +630,7 @@ export default function RegistroPublicoPage() {
             <Error>{errores.cocina_agua_llave}</Error>
           </div>
 
-          <div className={`${tarjeta} flex flex-col gap-3`}>
+          <div className={`${tarjeta} flex flex-col gap-3 lg:col-span-2`}>
             <div>
               <p className="text-[15px] font-bold">¿Tienes alguno de estos padecimientos?</p>
               <p className="mt-0.5 text-[13px] text-[#4A5B70]">Elige uno o varios</p>
@@ -648,7 +650,7 @@ export default function RegistroPublicoPage() {
               value={f.padecimiento_otro} onChange={(e) => cambiar('padecimiento_otro', e.target.value)} />
             <Error>{errores.padecimientos}</Error>
           </div>
-        </>
+        </div>
       )}
 
       {paso === 4 && (
@@ -661,6 +663,7 @@ export default function RegistroPublicoPage() {
 
       {paso === 5 && (
         <>
+          <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-4 lg:items-start">
           <div className="bg-white rounded-[22px] overflow-hidden">
             <div className="px-[18px] py-4 flex items-start gap-3">
               <div className="flex-1 min-w-0">
@@ -705,6 +708,7 @@ export default function RegistroPublicoPage() {
               ) : 'aviso de privacidad'}
             </Interruptor>
           </div>
+          </div>
           <Error>{errores.acepta_aviso}</Error>
           {errorEnvio && (
             <div className="p-4 rounded-[18px] bg-red-50 border border-red-200 text-red-800 flex gap-2 text-sm">
@@ -720,7 +724,7 @@ export default function RegistroPublicoPage() {
 export function BotonPrincipal({ onClick, children, deshabilitado = false, gris = false }) {
   return (
     <button type="button" onClick={onClick} disabled={deshabilitado}
-      className="flex-1 h-14 rounded-2xl text-base font-bold flex items-center justify-center gap-2 disabled:opacity-70"
+      className="flex-1 lg:flex-none lg:min-w-[260px] lg:px-8 h-14 rounded-2xl text-base font-bold flex items-center justify-center gap-2 disabled:opacity-70 hover:brightness-110 transition"
       style={{ background: gris ? BORDE : ACENTO, color: gris ? '#4A5B70' : '#FFFFFF' }}>
       {children}
       <ArrowRight className="w-5 h-5" strokeWidth={2.4} />
@@ -728,40 +732,95 @@ export function BotonPrincipal({ onClick, children, deshabilitado = false, gris 
   )
 }
 
-export function Pantalla({ children, atras = null, extra = null, progreso = null, pie = null, pasos = PASOS, subtitulo = 'INAER · Registro de estudios' }) {
+export function Pantalla({ children, atras = null, extra = null, progreso = null, pie = null, pasos = PASOS, subtitulo = 'INAER · Registro de estudios', completo = false }) {
+  const sinBarra = !atras && progreso == null
   return (
-    <div className="min-h-dvh bg-[#EEF3F8] print:bg-white">
-      <div className="min-h-dvh max-w-md mx-auto flex flex-col text-[#0B2545] font-['Plus_Jakarta_Sans',system-ui,sans-serif]">
-        <header className="sticky top-0 z-10 bg-[#EEF3F8] print:hidden">
-          <div className="flex items-center gap-3 px-5 pt-[18px] pb-3">
+    <div className="min-h-dvh bg-[#EEF3F8] print:bg-white lg:flex text-[#0B2545] font-['Plus_Jakarta_Sans',system-ui,sans-serif]">
+      <PanelLateral pasos={pasos} progreso={progreso} subtitulo={subtitulo} completo={completo} />
+      <div className="min-h-dvh w-full max-w-md lg:max-w-3xl mx-auto flex flex-col lg:flex-1 lg:min-w-0">
+        <header className={`sticky top-0 z-10 bg-[#EEF3F8] print:hidden ${sinBarra ? 'lg:hidden' : ''}`}>
+          <div className="flex items-center gap-3 px-5 lg:px-10 pt-[18px] lg:pt-8 pb-3">
             {atras ? (
               <button type="button" aria-label="Regresar al paso anterior" onClick={atras}
-                className="w-11 h-11 shrink-0 rounded-[14px] border-[1.5px] border-[#D5DEE8] bg-white flex items-center justify-center">
+                className="w-11 h-11 shrink-0 rounded-[14px] border-[1.5px] border-[#D5DEE8] bg-white flex items-center justify-center hover:border-[#0F766E] transition-colors">
                 <ChevronLeft className="w-5 h-5" strokeWidth={2.2} />
               </button>
             ) : (
-              <div className="w-11 h-11 shrink-0 rounded-[14px] bg-[#0B2545] flex items-center justify-center"><Rinones /></div>
+              <div className="w-11 h-11 shrink-0 rounded-[14px] bg-[#0B2545] flex items-center justify-center lg:hidden"><Rinones /></div>
             )}
-            <div className="flex-1 min-w-0">
+            <div className="flex-1 min-w-0 lg:hidden">
               <p className="text-[15px] font-bold leading-tight">Laboratorio de función renal</p>
               <p className="mt-0.5 text-xs font-medium text-[#4A5B70]">{subtitulo}</p>
             </div>
-            {extra}
+            {progreso != null && (
+              <div className="hidden lg:flex flex-1 gap-1.5" aria-hidden="true">
+                {pasos.map((p, i) => <div key={p} className="flex-1 h-1.5 rounded-full transition-colors" style={{ background: i < progreso ? ACENTO : BORDE }} />)}
+              </div>
+            )}
+            {extra && <div className="lg:hidden">{extra}</div>}
           </div>
           {progreso != null && (
-            <div className="flex gap-1.5 px-5 pb-1.5">
+            <div className="flex gap-1.5 px-5 pb-1.5 lg:hidden">
               {pasos.map((p, i) => <div key={p} className="flex-1 h-1.5 rounded-full" style={{ background: i < progreso ? ACENTO : BORDE }} />)}
             </div>
           )}
         </header>
-        <main className="flex-1 px-5 pt-3 pb-7 flex flex-col gap-5">{children}</main>
+        <main className={`flex-1 lg:flex-none px-5 lg:px-10 pt-3 pb-7 lg:pb-10 flex flex-col gap-5 ${sinBarra ? 'lg:pt-10' : ''}`}>{children}</main>
         {pie && (
-          <footer className="sticky bottom-0 px-5 pt-3 pb-[max(26px,env(safe-area-inset-bottom))] bg-white border-t border-[#E1E8F0] flex gap-2.5 print:hidden">
+          <footer className="sticky bottom-0 px-5 lg:px-10 pt-3 pb-[max(26px,env(safe-area-inset-bottom))] lg:pb-8 bg-white lg:bg-[#EEF3F8] border-t border-[#E1E8F0] lg:border-0 flex gap-2.5 lg:justify-end print:hidden">
             {pie}
           </footer>
         )}
       </div>
     </div>
+  )
+}
+
+// Solo en escritorio (lg): marca, nombre del trámite y los pasos con su avance
+function PanelLateral({ pasos, progreso, subtitulo, completo }) {
+  const tramite = subtitulo.split('·')[1]?.trim() || 'Registro de estudios'
+  const actual = completo ? pasos.length : progreso == null ? -1 : progreso - 1
+  return (
+    <aside className="hidden lg:flex sticky top-0 h-dvh w-[380px] xl:w-[440px] shrink-0 flex-col justify-between overflow-hidden bg-[#0B2545] text-white px-10 xl:px-12 py-10 print:hidden">
+      <div aria-hidden="true" className="absolute -right-24 -top-24 w-[300px] h-[300px] rounded-full opacity-45" style={{ background: ACENTO }} />
+      <div aria-hidden="true" className="absolute -left-10 -bottom-12 w-40 h-40 rounded-full bg-[#E8664F] opacity-90" />
+
+      <div className="relative flex items-center gap-3">
+        <div className="w-12 h-12 shrink-0 rounded-[15px] bg-white/10 flex items-center justify-center"><Rinones size={26} /></div>
+        <div className="min-w-0">
+          <p className="text-base font-bold leading-tight">Laboratorio de función renal</p>
+          <p className="mt-0.5 text-[13px] font-medium text-white/70">INAER · Aguascalientes</p>
+        </div>
+      </div>
+
+      <div className="relative flex flex-col gap-8">
+        <div className="flex flex-col gap-3">
+          <span className="self-start px-3 py-1.5 rounded-full bg-white/15 text-xs font-bold tracking-wider uppercase">{tramite}</span>
+          <p className="text-[34px] xl:text-[38px] leading-[1.1] font-extrabold tracking-tight">{completo ? '¡Cita registrada!' : 'Agenda tu cita'}</p>
+        </div>
+        <ol className="flex flex-col">
+          {pasos.map((p, i) => {
+            const hecho = i < actual
+            const ahora = i === actual
+            return (
+              <li key={p} className="flex items-stretch gap-4" aria-current={ahora ? 'step' : undefined}>
+                <div className="flex flex-col items-center">
+                  <span className={`w-9 h-9 shrink-0 rounded-full flex items-center justify-center text-sm font-extrabold transition-colors ${
+                    ahora ? 'bg-white text-[#0B2545]' : hecho ? 'text-white' : 'border-2 border-white/30 text-white/70'}`}
+                    style={hecho ? { background: ACENTO } : undefined}>
+                    {hecho ? <Check className="w-[18px] h-[18px]" strokeWidth={3} /> : i + 1}
+                  </span>
+                  {i < pasos.length - 1 && <span className={`w-0.5 flex-1 min-h-4 my-1 rounded-full ${hecho ? '' : 'bg-white/20'}`} style={hecho ? { background: ACENTO } : undefined} />}
+                </div>
+                <p className={`pt-1.5 pb-5 text-[15px] leading-snug ${ahora ? 'font-extrabold text-white' : hecho ? 'font-semibold text-white/85' : 'font-semibold text-white/65'}`}>{p}</p>
+              </li>
+            )
+          })}
+        </ol>
+      </div>
+
+      <p className="relative text-[13px] leading-snug text-white/70 max-w-[260px]">Instituto de Atención Integral de Enfermedades Renales</p>
+    </aside>
   )
 }
 
@@ -784,7 +843,7 @@ export function SelectorCita({ dias, fechaSel, horaSel, onElegir, error, telefon
             <p className="text-[15px] font-bold">Día</p>
             <p className="text-[13px] font-semibold text-[#4A5B70]">{mesAnio(fechaSel || dias[0].fecha)}</p>
           </div>
-          <div className="flex gap-2.5 overflow-x-auto -mx-5 px-5 pt-0.5 pb-1.5 [scrollbar-width:none]">
+          <div className="flex gap-2.5 overflow-x-auto -mx-5 px-5 pt-0.5 pb-1.5 [scrollbar-width:none] lg:mx-0 lg:px-0 lg:flex-wrap lg:overflow-visible">
             {dias.map((d) => {
               const on = fechaSel === d.fecha
               return (
@@ -793,7 +852,7 @@ export function SelectorCita({ dias, fechaSel, horaSel, onElegir, error, telefon
                     onElegir(d.fecha, d.horarios.length === 1 ? d.horarios[0] : '')
                     setTimeout(() => horariosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
                   }}
-                  className="shrink-0 w-[66px] h-[88px] rounded-[20px] border-[1.5px] flex flex-col items-center justify-center gap-0.5"
+                  className="shrink-0 w-[66px] h-[88px] lg:w-[74px] rounded-[20px] border-[1.5px] flex flex-col items-center justify-center gap-0.5 hover:border-[#0F766E] transition-colors"
                   style={{ background: on ? TINTA : '#FFFFFF', color: on ? '#FFFFFF' : TINTA, borderColor: on ? TINTA : BORDE }}>
                   <span className="text-xs font-bold tracking-wider">{diaCorto(d.fecha)}</span>
                   <span className="text-[26px] font-extrabold leading-tight">{fecha(d.fecha).getDate()}</span>
@@ -811,7 +870,7 @@ export function SelectorCita({ dias, fechaSel, horaSel, onElegir, error, telefon
           {gruposHoras.filter(([, l]) => l.length).map(([t, lista]) => (
             <div key={t} className="flex flex-col gap-2.5">
               <p className="text-xs font-bold tracking-wider uppercase text-[#4A5B70]">{t}</p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 lg:grid-cols-5 gap-2">
                 {lista.map((h) => (
                   <Chip key={h} activo={horaSel === h} onClick={() => onElegir(fechaSel, h)}
                     className="h-12 rounded-[14px] text-[15px] font-bold">{h}</Chip>
@@ -840,7 +899,7 @@ export function SelectorCita({ dias, fechaSel, horaSel, onElegir, error, telefon
 
 export function Comprobante({ c }) {
   return (
-    <Pantalla pie={<BotonPrincipal onClick={() => window.print()}>Guardar o imprimir</BotonPrincipal>}>
+    <Pantalla completo pie={<BotonPrincipal onClick={() => window.print()}>Guardar o imprimir</BotonPrincipal>}>
       <div className="flex flex-col items-center gap-2 pt-1 text-center">
         <div className="w-[72px] h-[72px] rounded-full bg-[#1E9E61] text-white flex items-center justify-center shadow-[0_0_0_10px_#D7F0E3] print:shadow-none">
           <Check className="w-9 h-9" strokeWidth={3} />
@@ -851,6 +910,7 @@ export function Comprobante({ c }) {
         </p>
       </div>
 
+      <div className="flex flex-col gap-5 lg:grid lg:grid-cols-2 lg:gap-4 lg:items-start">
       <div className="bg-white rounded-3xl overflow-hidden shadow-[0_8px_24px_rgba(11,37,69,0.08)] print:shadow-none print:border print:border-slate-300">
         <div className="p-[18px] bg-[#0B2545] text-white flex items-center justify-between gap-3 print:bg-white print:text-[#0B2545]">
           <div>
@@ -871,6 +931,7 @@ export function Comprobante({ c }) {
         </div>
       </div>
 
+      <div className="flex flex-col gap-5 lg:gap-4">
       {c.indicaciones.length > 0 && (
         <div className="bg-[#FFF4E5] border border-[#F3D3A1] rounded-[20px] px-4 py-3.5 text-[#6B4100]">
           <p className="mb-1.5 text-[15px] font-bold">Para tu cita</p>
@@ -887,6 +948,8 @@ export function Comprobante({ c }) {
           <Phone className="w-[18px] h-[18px] shrink-0" style={{ color: ACENTO }} />
           <a href={`tel:${c.laboratorio.telefono.replace(/\D/g, '')}`} className="font-bold" style={{ color: ACENTO }}>{c.laboratorio.telefono}</a>
         </div>
+      </div>
+      </div>
       </div>
       <p className="text-xs text-[#4A5B70] text-center print:hidden">Toma una captura de pantalla de esta página o imprímela.</p>
     </Pantalla>
