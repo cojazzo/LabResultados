@@ -107,6 +107,7 @@ class Lote(Base):
     registros_exitosos = Column(Integer, default=0)
     registros_error = Column(Integer, default=0)
     log_errores = Column(Text, nullable=True)  # JSON string
+    archivo_sha256 = Column(String(64), nullable=True, index=True)  # cargas por correo: evita procesar dos veces
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     resultados = relationship("Resultado", back_populates="lote")

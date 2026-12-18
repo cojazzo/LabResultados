@@ -47,6 +47,13 @@ class Settings(BaseSettings):
     # Conexión en línea con el UC-1000: token que manda el listener en X-UC1000-Token
     UC1000_TOKEN: Optional[str] = None
 
+    # Carga automática del Excel del Vitros por correo (buzón de EWS_EMAIL, servicio ews)
+    EWS_SERVICE_URL: str = "http://ews:8765"
+    EWS_API_KEY: Optional[str] = None
+    VITROS_REMITENTES: str = ""  # correos o dominios autorizados, separados por coma: "a@x.gob.mx,@chmh.gob.mx"
+    VITROS_CARPETA_PROCESADOS: str = "Vitros procesados"
+    VITROS_RESPONDER: bool = True  # contestar al remitente con el resumen de la carga
+
     # Twilio (WhatsApp) - DEPRECATED en backend (se mueve a n8n)
     TWILIO_ACCOUNT_SID: str = "your-twilio-sid"
     TWILIO_AUTH_TOKEN: str = "your-twilio-token"

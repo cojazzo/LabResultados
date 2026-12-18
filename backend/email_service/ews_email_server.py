@@ -23,7 +23,8 @@ logger = logging.getLogger(__name__)
 
 # Intentar importar exchangelib
 try:
-    from exchangelib import Account, Configuration, Credentials, NTLM, Message, Mailbox, HTMLBody, FileAttachment
+    from exchangelib import Account, Configuration, Credentials, NTLM, Message, Mailbox, HTMLBody, FileAttachment, Folder
+    from exchangelib.errors import ErrorFolderNotFound
     from exchangelib.protocol import BaseProtocol, NoVerifyHTTPAdapter
 except ImportError as e:
     logger.error(f"exchangelib no instalado: {e}")
@@ -170,6 +171,117 @@ async def send_email(request: EmailRequest, x_api_key: Optional[str] = Header(No
             message="Error procesando solicitud",
             error=error_msg
         )
+
+# ---------------------------------------------------------------------------
+# Lectura del buzón: adjuntos de Excel (resultados del Vitros que manda el CHMH)
+# ---------------------------------------------------------------------------
+# El backend decide qué hacer con cada correo (remitentes autorizados, formato, duplicados); este servicio solo
+# lee el buzón, entrega los adjuntos y luego mueve/etiqueta/responde el correo según le indique el backend.
+
+CATEGORIA_IGNORADO = "LabResultados: ignorado"
+MAX_ADJUNTO = 15 * 1024 * 1024
+
+
+def _cuenta():
+    BaseProtocol.HTTP_ADAPTER_CLS = NoVerifyHTTPAdapter
+    config = Configuration(server=EWS_URL, credentials=Credentials(EWS_USERNAME, EWS_PASSWORD), auth_type=NTLM)
+    return Account(primary_smtp_address=EWS_EMAIL, config=config, autodiscover=False, access_type='delegate')
+
+
+def _verificar_clave(x_api_key):
+    if x_api_key != API_KEY:
+        logger.warning("❌ Intento con API key inválida")
+        raise HTTPException(status_code=401, detail="API key inválida")
+
+
+def _carpeta(account, nombre):
+    """Subcarpeta de la Bandeja de entrada; se crea si no existe."""
+    try:
+        return account.inbox / nombre
+    except ErrorFolderNotFound:
+        f = Folder(parent=account.inbox, name=nombre)
+        f.save()
+        logger.info(f"📁 Carpeta creada: {nombre}")
+        return f
+
+
+@app.get("/buzon/adjuntos")
+async def buzon_adjuntos(limite: int = 10, revisar: int = 100, extensiones: str = "xlsx,xls",
+                         x_api_key: Optional[str] = Header(None)):
+    """
+    Correos de la Bandeja de entrada con adjuntos de esas extensiones, del más antiguo al más nuevo.
+    Omite los que ya se marcaron como ignorados. Revisa a lo más `revisar` correos recientes con adjuntos.
+    """
+    _verificar_clave(x_api_key)
+    exts = tuple("." + e.strip().lower().lstrip(".") for e in extensiones.split(",") if e.strip())
+    try:
+        account = _cuenta()
+        recientes = list(account.inbox.filter(has_attachments=True).order_by("-datetime_received")[:max(1, min(revisar, 500))])
+        mensajes = []
+        for item in reversed(recientes):
+            if CATEGORIA_IGNORADO in (item.categories or []):
+                continue
+            adjuntos = []
+            for att in item.attachments or []:
+                if isinstance(att, FileAttachment) and (att.name or "").lower().endswith(exts):
+                    contenido = att.content or b""
+                    if len(contenido) > MAX_ADJUNTO:
+                        adjuntos.append({"nombre": att.name, "error": "adjunto demasiado grande"})
+                        continue
+                    adjuntos.append({"nombre": att.name, "contenido_base64": base64.b64encode(contenido).decode()})
+            if not adjuntos:
+                continue
+            mensajes.append({
+                "id": item.id, "changekey": item.changekey,
+                "remitente": (item.sender.email_address if item.sender else "") or "",
+                "asunto": item.subject or "",
+                "recibido": item.datetime_received.isoformat() if item.datetime_received else None,
+                "adjuntos": adjuntos,
+            })
+            if len(mensajes) >= limite:
+                break
+        return {"mensajes": mensajes}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Error leyendo el buzón: {e}")
+        raise HTTPException(status_code=502, detail=f"Error leyendo el buzón: {e}")
+
+
+class MarcarRequest(BaseModel):
+    id: str
+    changekey: str
+    accion: str  # "mover" | "ignorar"
+    carpeta: Optional[str] = None  # para "mover": subcarpeta de la Bandeja de entrada
+    respuesta_html: Optional[str] = None  # si viene, se responde al remitente antes de mover
+
+
+@app.post("/buzon/marcar")
+async def buzon_marcar(req: MarcarRequest, x_api_key: Optional[str] = Header(None)):
+    """Después de procesar: responde (opcional) y mueve a una carpeta, o etiqueta como ignorado (no se borra nada)."""
+    _verificar_clave(x_api_key)
+    if req.accion not in ("mover", "ignorar") or (req.accion == "mover" and not req.carpeta):
+        raise HTTPException(status_code=422, detail="accion debe ser 'mover' (con carpeta) o 'ignorar'")
+    try:
+        account = _cuenta()
+        item = list(account.fetch(ids=[(req.id, req.changekey)]))[0]
+        if isinstance(item, Exception):
+            raise HTTPException(status_code=404, detail=f"Correo no encontrado: {item}")
+        if req.accion == "ignorar":
+            item.categories = list(set((item.categories or []) + [CATEGORIA_IGNORADO]))
+            item.save(update_fields=["categories"])
+            return {"success": True, "accion": "ignorar"}
+        if req.respuesta_html:
+            item.reply(subject=f"RE: {item.subject or ''}", body=HTMLBody(req.respuesta_html))
+            logger.info(f"↩️ Respuesta enviada a {item.sender.email_address if item.sender else '?'}")
+        item.move(_carpeta(account, req.carpeta))
+        return {"success": True, "accion": "mover", "carpeta": req.carpeta, "respondido": bool(req.respuesta_html)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"❌ Error marcando correo: {e}")
+        raise HTTPException(status_code=502, detail=f"Error marcando el correo: {e}")
+
 
 if __name__ == "__main__":
     logger.info("=" * 60)

@@ -177,3 +177,23 @@ async def vincular_peticiones(
         resultados.append({"id_peticion": v.id_peticion, "estado": estado, "paciente_id": paciente.id})
     await db.commit()
     return {"vinculos": resultados}
+
+
+# ---------------------------------------------------------------------------
+# Excel del Vitros por correo: n8n dispara la revisión del buzón cada pocos minutos
+# ---------------------------------------------------------------------------
+
+router_vitros = APIRouter(prefix="/integraciones/vitros", tags=["Excel del Vitros por correo"])
+
+
+@router_vitros.post("/revisar-correo")
+async def revisar_correo_vitros(
+    db: AsyncSession = Depends(get_db),
+    _auth=Depends(get_current_user_or_system),
+):
+    """
+    Revisa el buzón del laboratorio: carga los Excel del Vitros de remitentes autorizados (VITROS_REMITENTES),
+    contesta con el resumen y mueve el correo a "Vitros procesados". Idempotente por huella del archivo.
+    """
+    from app.services.vitros_correo import revisar_buzon
+    return await revisar_buzon(db)
