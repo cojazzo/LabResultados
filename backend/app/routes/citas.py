@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core import tiempo
+from app.services.sedes import sede_para
 from app.core.security import get_current_user, get_current_user_or_system
 from app.database import get_db
 from app.models import (AgendaFranja, AgendaParametro, Cita, CupoEspecial, Muestra, MuestraEvento, Paciente,
@@ -599,6 +600,7 @@ async def recordatorios(
             "hora": c.hora.strftime("%H:%M") if c.hora else None,
             "estudios": [ESTUDIOS[e]["nombre"] for e in estudios if e in ESTUDIOS],
             "indicaciones": indicaciones_de(estudios),
+            "sede": sede_para(c.hora),
         })
     return {"fecha": fecha, "citas": salida}
 

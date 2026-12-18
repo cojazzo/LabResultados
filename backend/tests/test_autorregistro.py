@@ -268,3 +268,22 @@ def test_hoy_usa_la_hora_del_laboratorio():
     assert tiempo.hoy() == local.date()
     assert abs((tiempo.ahora() - local.replace(tzinfo=None)).total_seconds()) < 60
     assert tiempo.ahora().tzinfo is None and datetime.now(timezone.utc).utcoffset().total_seconds() == 0
+
+
+def test_sede_segun_hora():
+    from datetime import time
+    from app.services.sedes import sede_para
+    assert sede_para(time(8, 0))["clave"] == "inaer"
+    assert sede_para(time(9, 40))["clave"] == "inaer"
+    assert sede_para(time(10, 0))["clave"] == "laboratorio"
+    assert sede_para(time(16, 0))["clave"] == "laboratorio"
+    assert sede_para(None) is None
+    for s in (sede_para(time(8, 0)), sede_para(time(12, 0))):
+        assert s["direccion"] and s["maps_url"].startswith("https://www.google.com/maps/")
+
+
+@pytest.mark.asyncio
+async def test_opciones_incluye_sedes(client):
+    op = (await client.get("/api/publico/registro/opciones")).json()
+    assert [s["clave"] for s in op["sedes"]] == ["inaer", "laboratorio"]
+    assert any("3 horas" in i for i in op["indicaciones"])

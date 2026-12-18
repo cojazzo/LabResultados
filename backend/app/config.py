@@ -14,6 +14,16 @@ class Settings(BaseSettings):
     LAB_NAME: str = "Laboratorio Clínico"
     LAB_ADDRESS: str = "Av. Gómez Morín S/N Col. la Estación C.P. 20180, Aguascalientes, Ags. Fideicomiso complejo Tres Centurias (a un costado del CHMH)"
     LAB_PHONE: str = "449 459 57 97"
+    # Sedes de toma para el autorregistro: antes de SEDE_HORA_CAMBIO se atiende en el INAER y a partir de esa
+    # hora en el laboratorio (LAB_ADDRESS, junto al CHMH).
+    SEDE_HORA_CAMBIO: str = "10:00"
+    SEDE_TEMPRANA_NOMBRE: str = "Instituto de Atención Integral de Enfermedades Renales (INAER)"
+    SEDE_TEMPRANA_DIRECCION: str = "Av. de la Convención de 1914 Ote. 102, Col. del Trabajo, C.P. 20180, Aguascalientes, Ags."
+    SEDE_TEMPRANA_MAPS: str = ("https://www.google.com/maps/search/?api=1&query="
+                               "Instituto+de+Atenci%C3%B3n+Integral+de+Enfermedades+Renales+Aguascalientes")
+    SEDE_LAB_NOMBRE: str = "Laboratorio del Centenario Hospital Miguel Hidalgo"
+    SEDE_LAB_MAPS: str = ("https://www.google.com/maps/search/?api=1&query="
+                          "Centenario+Hospital+Miguel+Hidalgo+Aguascalientes")
     # Zona horaria del laboratorio: define qué día es "hoy" (el servidor corre en UTC)
     ZONA_HORARIA: str = "America/Mexico_City"
     LAB_EMAIL: str = "contacto@laboratorio.com"

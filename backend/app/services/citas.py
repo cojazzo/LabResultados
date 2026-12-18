@@ -37,9 +37,11 @@ TIPOS_MUESTRA = {
 # Indicaciones de preparación que se envían en el recordatorio. Texto operativo editable:
 # debe validarlo el responsable del laboratorio antes de enviarlo a pacientes.
 INDICACIONES = {
-    "CRTS": "Ayuno de 8 horas.",
-    "ACR": "Traer la primera orina de la mañana en frasco estéril.",
-    "EGO": "Traer la primera orina de la mañana en frasco estéril.",
+    "CRTS": "Ayuno de 3 horas.",
+    "ACR": ("De ser posible, trae la primera orina de la mañana en un frasco estéril (de preferencia). Si no, "
+            "procura que hayan pasado 3 horas desde la última vez que orinaste y aquí se te dará un frasco."),
+    "EGO": ("De ser posible, trae la primera orina de la mañana en un frasco estéril (de preferencia). Si no, "
+            "procura que hayan pasado 3 horas desde la última vez que orinaste y aquí se te dará un frasco."),
 }
 
 ESTADOS_CITA = ("agendada", "llego", "tomada", "cancelada", "no_asistio")

@@ -32,6 +32,7 @@ from app.services.autorregistro import (
     datos_de_curp, dias_inhabiles, discrepancias_curp, es_habil, nuevo_folio, sumar_dias_habiles,
 )
 from app.services.citas import ESTUDIOS, indicaciones_de
+from app.services.sedes import sede_para, sedes
 from app.services.identidad import ResolvedorIdentidad
 from app.services.reglas_autorregistro import cargar_reglas
 from app.services.registro_paciente import aplicar_datos
@@ -173,6 +174,7 @@ async def opciones():
         "indicaciones": indicaciones_de(estudios),
         "aviso_privacidad_url": s.PUBLICO_AVISO_PRIVACIDAD_URL,
         "laboratorio": {"nombre": s.LAB_NAME, "telefono": s.LAB_PHONE, "direccion": s.LAB_ADDRESS},
+        "sedes": sedes(),
     }
 
 
@@ -305,5 +307,6 @@ async def registrar(payload: RegistroPublico, request: Request, db: AsyncSession
         "estudios": [ESTUDIOS[e]["nombre"] for e in _estudios()],
         "indicaciones": indicaciones_de(_estudios()),
         "laboratorio": {"nombre": s.LAB_NAME, "telefono": s.LAB_PHONE, "direccion": s.LAB_ADDRESS},
+        "sede": sede_para(hora),
         "codigo_barras_svg": codigo_barras_svg(folio),
     }
