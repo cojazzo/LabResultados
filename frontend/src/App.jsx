@@ -16,6 +16,7 @@ import CampanasPage from './pages/CampanasPage.jsx'
 import EgoPage from './pages/EgoPage.jsx'
 import CitasPage from './pages/CitasPage.jsx'
 import MuestrasPage from './pages/MuestrasPage.jsx'
+import EquipoUc1000Page from './pages/EquipoUc1000Page.jsx'
 import RegistroPublicoPage from './pages/RegistroPublicoPage.jsx'
 import SeguimientoPublicoPage from './pages/SeguimientoPublicoPage.jsx'
 
@@ -70,6 +71,14 @@ export default function App() {
         element={
           <ProtectedRoute>
             <CitasPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/equipo-uc1000"
+        element={
+          <ProtectedRoute>
+            <EquipoUc1000Page />
           </ProtectedRoute>
         }
       />

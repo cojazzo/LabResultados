@@ -56,22 +56,35 @@ def _celda(row: list[str], idx: Optional[int]) -> str:
     return row[idx].strip().lstrip("*").strip()
 
 
-def extraer_quimico(row: list[str], columnas: dict) -> dict[str, str]:
-    """Valores del examen químico de una fila; omite los parámetros vacíos o ausentes."""
+def quimico_desde_lecturas(lecturas: dict[str, tuple[str, str]]) -> dict[str, str]:
+    """
+    Examen químico del EGO a partir de {parámetro UC-1000: (grado/Flag, concentración/Conc)}.
+    Lo usan la carga del CSV y la conexión en línea con el equipo (uc1000_host.py).
+    """
     valores = {}
     for campo, (param, con_conc) in MAPEO.items():
-        flag = _celda(row, columnas.get((param, "Flag")))
+        flag, conc = lecturas.get(param, ("", ""))
+        flag = (flag or "").strip().lstrip("*").strip()
         if not flag:
             continue
         if param == "NIT":
             texto = "Positivo" if flag.startswith("+") else _GRADOS.get(flag, flag)
         else:
             texto = _GRADOS.get("normal" if flag.lower() == "normal" else flag, flag)
-        conc = _celda(row, columnas.get((param, "Conc"))) if con_conc else ""
+        conc = (conc or "").strip() if con_conc else ""
         if conc and texto not in ("Negativo", "Normal"):
             texto = f"{texto} ({conc})"
         valores[campo] = texto
     return valores
+
+
+def extraer_quimico(row: list[str], columnas: dict) -> dict[str, str]:
+    """Valores del examen químico de una fila del CSV; omite los parámetros vacíos o ausentes."""
+    lecturas = {
+        param: (_celda(row, columnas.get((param, "Flag"))), _celda(row, columnas.get((param, "Conc"))))
+        for param, _ in MAPEO.values()
+    }
+    return quimico_desde_lecturas(lecturas)
 
 
 async def precargar_quimico(

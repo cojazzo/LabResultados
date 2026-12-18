@@ -111,3 +111,6 @@ backend/fix_backend.py
 backend/test_secundaria_upload.py
 backend/test_stats.py
 
+
+# Respaldo local y cola del listener del UC-1000 (contiene IDs de muestras)
+integraciones/uc1000/data/

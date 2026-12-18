@@ -24,6 +24,7 @@ from app.routes.ego import router as ego_router
 from app.routes.campanas import router as campanas_router
 from app.routes.citas import router as citas_router, router_agenda as agenda_router, router_muestras as muestras_router
 from app.routes.publico import router as publico_router
+from app.routes.equipos import router as equipos_router, router_entrada as equipos_entrada_router
 from app.routes.integraciones import router as integraciones_router, router_forms as integraciones_forms_router, router_peticiones as integraciones_peticiones_router
 
 settings = get_settings()
@@ -125,6 +126,8 @@ app.include_router(publico_router, prefix="/api")
 app.include_router(integraciones_router, prefix="/api")
 app.include_router(integraciones_forms_router, prefix="/api")
 app.include_router(integraciones_peticiones_router, prefix="/api")
+app.include_router(equipos_entrada_router, prefix="/api")
+app.include_router(equipos_router, prefix="/api")
 
 @app.get("/health")
 async def health_check():

@@ -38,6 +38,7 @@ services:
       - BASE_URL=${BASE_URL:-}
       - SYSTEM_API_KEY=${SYSTEM_API_KEY}
       - N8N_OUTLOOK_WEBHOOK_SECRET=${N8N_OUTLOOK_WEBHOOK_SECRET}
+      - UC1000_TOKEN=${UC1000_TOKEN:-}
       - MAIL_PASSWORD=${BACKEND_BASE_URL:-http://localhost:8000}
       - NOMINATIM_BASE_URL=${NOMINATIM_BASE_URL:-http://nominatim:8080}
       - GOOGLE_GEOCODING_API_KEY=${GOOGLE_GEOCODING_API_KEY:-}
@@ -86,6 +87,29 @@ services:
     restart: unless-stopped
     depends_on:
       - n8n
+
+  # Conexión en línea con el UC-1000 (tiras de orina) a través del USR-W610 de la red del laboratorio.
+  # Solo arranca con:  docker compose --profile uc1000 up -d uc1000-listener
+  # Las lecturas llegan a la bandeja "Equipo UC-1000"; una persona las aplica. Ver integraciones/uc1000/README.md
+  uc1000-listener:
+    image: python:3.12-slim
+    profiles: ["uc1000"]
+    command: python -u /app/uc1000_listener.py
+    working_dir: /app
+    environment:
+      - UC1000_HOST=${UC1000_HOST:-192.168.1.20}
+      - UC1000_PORT=${UC1000_PORT:-8899}
+      - UC1000_API_URL=http://backend:8000/api/integraciones/uc1000
+      - UC1000_TOKEN=${UC1000_TOKEN}
+      - UC1000_DATA_DIR=/data
+      - UC1000_EQUIPO=${UC1000_EQUIPO:-UC-1000 INAER}
+      - TZ=America/Mexico_City
+    volumes:
+      - ./integraciones/uc1000/uc1000_listener.py:/app/uc1000_listener.py:ro
+      - ./integraciones/uc1000/data:/data
+    restart: unless-stopped
+    depends_on:
+      - backend
 
   ews:
     build:

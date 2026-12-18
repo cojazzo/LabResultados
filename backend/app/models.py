@@ -472,3 +472,40 @@ class CupoEspecial(Base):
     cupo_diario = Column(Integer, nullable=False)
     motivo = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class LecturaEquipo(Base):
+    """
+    Mensaje recibido en línea de un analizador (por ahora el UC-1000 vía USR-W610 y el listener).
+
+    Es una bandeja: guardar aquí NO carga resultados. Una persona revisa la lectura y la aplica al paciente
+    (mismo proceso que subir el CSV del UC-1000) o la rechaza. Nada se descarta: los controles de calidad,
+    las tiras sin ID y las de ID desconocido quedan guardadas con su mensaje crudo para auditoría.
+
+    estado: pendiente (paciente encontrado, falta aplicar) | sin_asignar (sin ID o ID sin paciente) |
+            control (serie C, nunca se liga a pacientes) | error (código del equipo distinto de 0000) |
+            aplicada | rechazada
+    """
+    __tablename__ = "lecturas_equipo"
+
+    id = Column(Integer, primary_key=True, index=True)
+    equipo = Column(String, nullable=False)
+    huella = Column(String(64), unique=True, nullable=False)  # id_muestra|serie|consecutivo|medido_en
+    id_muestra = Column(String, nullable=True, index=True)  # tal como llega del equipo (sin guion)
+    serie = Column(String, nullable=True)  # normal | urgente | control
+    consecutivo = Column(String, nullable=True)
+    codigo = Column(String, nullable=True)
+    tira = Column(String, nullable=True)
+    medido_en = Column(DateTime, nullable=True)  # hora local del equipo
+    resultados = Column(Text, nullable=True)  # JSON {param: {grado, conc, marca, codigo, crudo, unidad}}
+    marcas = Column(Integer, default=0)  # parámetros con marca "*" del equipo (solo informativo)
+    crudo = Column(Text, nullable=False)
+    estado = Column(String, nullable=False, default="pendiente", index=True)
+    mensaje = Column(Text, nullable=True)  # por qué no se asignó / motivo de rechazo
+    paciente_id = Column(Integer, ForeignKey("pacientes.id"), nullable=True, index=True)
+    lote_id = Column(Integer, ForeignKey("lotes_carga.id"), nullable=True)
+    revisado_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
+    revisado_en = Column(DateTime(timezone=True), nullable=True)
+    recibido_en = Column(DateTime(timezone=True), server_default=func.now())
+
+    paciente = relationship("Paciente")

@@ -239,3 +239,9 @@ export const getOpcionesSeguimiento = () => publico.get('/seguimiento/opciones')
 export const verificarSeguimiento = (data) => publico.post('/seguimiento/verificar', data)
 export const getDisponibilidadSeguimiento = (consulta) => publico.get('/seguimiento/disponibilidad', { params: { consulta } })
 export const agendarSeguimiento = (data) => publico.post('/seguimiento', data)
+
+// ── Equipos en línea (UC-1000) ────────────────────────────────────
+export const getLecturasEquipo = (params) => client.get('/equipos/lecturas', { params })
+export const aplicarLecturaEquipo = (id, identificacion) =>
+  client.post(`/equipos/lecturas/${id}/aplicar`, identificacion ? { identificacion } : {})
+export const rechazarLecturaEquipo = (id, motivo) => client.post(`/equipos/lecturas/${id}/rechazar`, { motivo })

@@ -19,6 +19,7 @@ import {
   Droplets,
   CalendarClock,
   ScanBarcode,
+  TestTubeDiagonal,
 } from 'lucide-react'
 
 const navItems = [
@@ -28,6 +29,7 @@ const navItems = [
   { to: '/upload', label: 'Cargar Excel', icon: FileSpreadsheet },
   { to: '/resultados', label: 'Resultados', icon: ClipboardList },
   { to: '/ego', label: 'Examen de Orina', icon: Droplets },
+  { to: '/equipo-uc1000', label: 'Equipo UC-1000', icon: TestTubeDiagonal },
   { to: '/campanas', label: 'Campañas', icon: Flag },
   { to: '/envios', label: 'Envíos', icon: Send },
   { to: '/catalogo', label: 'Catálogo', icon: BookOpen },
@@ -41,6 +43,7 @@ const pageTitles = {
   '/': 'Dashboard',
   '/citas': 'Citas de Toma de Muestra',
   '/muestras': 'Seguimiento de Muestras',
+  '/equipo-uc1000': 'Lecturas del UC-1000 en línea',
   '/upload': 'Cargar Archivo Excel',
   '/resultados': 'Resultados de Laboratorio',
   '/ego': 'Examen General de Orina',
