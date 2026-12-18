@@ -22,7 +22,7 @@ from app.config import get_settings
 from app.core.security import get_current_user
 from app.database import get_db
 from app.models import LecturaEquipo, User
-from app.services.uc1000_host import ESTADOS_APLICABLES, aplicar_lectura, registrar_lectura
+from app.services.uc1000_host import ESTADOS_APLICABLES, aplicar_lectura, registrar_lectura, reintentar_sin_asignar
 
 router_entrada = APIRouter(prefix="/integraciones/uc1000", tags=["Equipos en línea"])
 router = APIRouter(prefix="/equipos", tags=["Equipos en línea"])
@@ -88,6 +88,10 @@ async def listar_lecturas(
     db: AsyncSession = Depends(get_db),
     _user: User = Depends(get_current_user),
 ):
+    # Paciente o petición registrados después de que llegó la tira (Excel del Vitros, alta, vínculo manual)
+    if await reintentar_sin_asignar(db):
+        await db.commit()
+
     q = select(LecturaEquipo).options(selectinload(LecturaEquipo.paciente))
     if estado:
         q = q.where(LecturaEquipo.estado == estado)

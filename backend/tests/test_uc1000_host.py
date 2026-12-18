@@ -156,3 +156,27 @@ async def test_endpoint_exige_token_y_es_idempotente(client, auth_headers, monke
     r = await client.post(f"/api/equipos/lecturas/{lid}/rechazar", json={"motivo": "Tira de práctica"},
                           headers=auth_headers)
     assert r.status_code == 200 and r.json()["estado"] == "rechazada"
+
+
+@pytest.mark.asyncio
+async def test_tira_que_llega_antes_del_vitros_se_liga_al_registrar_la_peticion(db):
+    lectura, _ = await registrar_lectura(db, mensaje(id_muestra="1799900088", hora="12:00:00"), "UC-1000 prueba")
+    otra, _ = await registrar_lectura(db, mensaje(id_muestra="1799900089", hora="12:01:00"), "UC-1000 prueba")
+    assert lectura.estado == otra.estado == "sin_asignar"
+
+    p = await _paciente(db)
+    assert await vincular_peticion(db, "99900088", p, "vitros") == "vinculada"  # lo que hace el Excel del Vitros
+    assert lectura.estado == "pendiente" and lectura.paciente_id == p.id and "Vitros" in lectura.mensaje
+    assert otra.estado == "sin_asignar"  # otra petición: no se toca
+    assert await valores(db, p.id) == {}  # solo se sugiere: nada se carga sin que alguien aplique
+
+
+@pytest.mark.asyncio
+async def test_reintento_encuentra_paciente_dado_de_alta_despues(db):
+    from app.services.uc1000_host import reintentar_sin_asignar
+    lectura, _ = await registrar_lectura(db, mensaje(id_muestra=CURP, hora="12:10:00"), "UC-1000 prueba")
+    assert lectura.estado == "sin_asignar"
+    assert await reintentar_sin_asignar(db) == 0
+    p = await _paciente(db)
+    assert await reintentar_sin_asignar(db) == 1
+    assert lectura.estado == "pendiente" and lectura.paciente_id == p.id

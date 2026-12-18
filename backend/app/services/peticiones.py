@@ -11,7 +11,7 @@ from typing import Optional
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Paciente, Peticion
+from app.models import LecturaEquipo, Paciente, Peticion
 
 _PETICION_RE = re.compile(r"^(?:\d{2})?(\d{8})$")
 
@@ -43,7 +43,31 @@ async def vincular_peticion(db: AsyncSession, id_peticion: str, paciente: Pacien
         return "formato_invalido"
     existente = (await db.execute(select(Peticion).where(Peticion.id_peticion == numero))).scalar_one_or_none()
     if existente:
-        return "ya_vinculada" if existente.paciente_id == paciente.id else "conflicto"
+        if existente.paciente_id != paciente.id:
+            return "conflicto"
+        await ligar_lecturas_equipo(db, numero, paciente, fuente)
+        return "ya_vinculada"
     db.add(Peticion(id_peticion=numero, paciente_id=paciente.id, fuente=fuente))
     await db.flush()
+    await ligar_lecturas_equipo(db, numero, paciente, fuente)
     return "vinculada"
+
+
+async def ligar_lecturas_equipo(db: AsyncSession, id_peticion: str, paciente: Paciente, fuente: str) -> int:
+    """
+    Lecturas del UC-1000 en línea que llegaron antes que el Excel del Vitros (o que el vínculo manual): su ID
+    es "<modificador><petición>". Pasan de "sin_asignar" a "pendiente" con el paciente sugerido; NO se aplican:
+    una persona sigue confirmándolas en la bandeja. Devuelve cuántas se ligaron.
+    """
+    lecturas = (await db.execute(select(LecturaEquipo).where(
+        LecturaEquipo.estado == "sin_asignar", LecturaEquipo.id_muestra.like(f"__{id_peticion}"),
+    ))).scalars().all()
+    n = 0
+    for l in lecturas:
+        if normalizar_peticion(l.id_muestra) == id_peticion:
+            l.paciente_id, l.estado = paciente.id, "pendiente"
+            l.mensaje = f"Ligada por la petición {id_peticion} ({'Excel del Vitros' if fuente == 'vitros' else fuente})."
+            n += 1
+    if n:
+        await db.flush()
+    return n

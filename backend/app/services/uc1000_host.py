@@ -26,6 +26,7 @@ from sqlalchemy import select, or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import LecturaEquipo, Lote, Paciente, User
+from app.services.peticiones import normalizar_peticion, paciente_por_peticion
 from app.services.ego_tira import precargar_quimico, quimico_desde_lecturas
 from app.services.tamiz_sync import SugeridorFolios, normalizar_folio, fecha_toma_tamiz
 from app.services.uc1000_parser import (
@@ -261,3 +262,27 @@ async def aplicar_lectura(
     lectura.revisado_en = datetime.now().astimezone()
     return {"ok": True, "mensaje": "Lectura aplicada.", "avisos": avisos, "paciente_id": paciente.id,
             "fecha_toma": fecha_toma.isoformat(), "lote_id": lote.id}
+
+
+async def reintentar_sin_asignar(db: AsyncSession, limite: int = 200) -> int:
+    """
+    Vuelve a buscar el paciente de las lecturas sin asignar que traen ID (CURP, folio o petición registrados
+    después de que llegó la tira). Solo sugiere: quedan "pendiente", no se aplican. No hace commit.
+    """
+    lecturas = (await db.execute(select(LecturaEquipo).where(
+        LecturaEquipo.estado == "sin_asignar", LecturaEquipo.id_muestra.is_not(None),
+    ).order_by(LecturaEquipo.id.desc()).limit(limite))).scalars().all()
+    n = 0
+    for l in lecturas:
+        # Petición (17 + 8 dígitos): solo el vínculo registrado, que es una búsqueda por índice; el Excel del
+        # Vitros y el vínculo manual ya ligan estas lecturas al registrar la petición (peticiones.py).
+        peticion = normalizar_peticion(l.id_muestra)
+        if peticion:
+            paciente = await paciente_por_peticion(db, peticion)
+        else:
+            paciente, _ = await _resolve_paciente(db, l.id_muestra)  # CURP o folio de tamiz
+        if paciente:
+            l.paciente_id, l.estado = paciente.id, "pendiente"
+            l.mensaje = "Paciente encontrado después de recibir la tira."
+            n += 1
+    return n
