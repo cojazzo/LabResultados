@@ -70,7 +70,13 @@ class Settings(BaseSettings):
     PUBLICO_DIAS_HABILES_MIN: int = 2         # la primera fecha que se ofrece: hoy + N días hábiles
     PUBLICO_DIAS_MAX: int = 30                # hasta cuántos días naturales se ofrecen
     PUBLICO_DIAS_INHABILES: str = ""          # cierres propios del laboratorio, ISO separadas por coma (los de descanso obligatorio LFT ya se excluyen)
-    PUBLICO_ESTUDIOS: str = "CRTS,ACR,EGO"    # estudios de las citas por autorregistro
+    PUBLICO_ESTUDIOS: str = "CRTS,ACR"        # estudios de las citas por autorregistro (tamizaje externo)
+    # Citas de seguimiento en línea (/seguimiento): pacientes que ya están en la base de datos
+    SEGUIMIENTO_ESTUDIOS: str = "CRTS,ACR,EGO"
+    SEGUIMIENTO_DIAS_ANTES_CONSULTA: int = 2  # días hábiles previos a su consulta en que ya no se puede agendar
+    SEGUIMIENTO_VENTANA_DIAS: int = 30        # se ofrecen fechas desde N días naturales antes de la consulta
+    SEGUIMIENTO_CONSULTA_MAX_DIAS: int = 270  # hasta cuántos días adelante puede estar la consulta
+    SEGUIMIENTO_INTENTOS_POR_HORA: int = 10   # búsquedas de expediente por IP por hora
     PUBLICO_REGISTROS_POR_HORA: int = 5       # envíos por IP por hora
     PUBLICO_AVISO_PRIVACIDAD_URL: Optional[str] = None
 

@@ -23,12 +23,12 @@ const MUNICIPIOS_AGS = ['Aguascalientes', 'Asientos', 'Calvillo', 'Cosío', 'El 
   'Rincón de Romos', 'San Francisco de los Romo', 'San José de Gracia', 'Tepezalá']
 
 // Paleta del diseño
-const ACENTO = '#0F766E'
-const TINTE = '#E7F1F0'
-const TINTA = '#0B2545'
-const BORDE = '#D5DEE8'
+export const ACENTO = '#0F766E'
+export const TINTE = '#E7F1F0'
+export const TINTA = '#0B2545'
+export const BORDE = '#D5DEE8'
 
-function leerCurp(valor) {
+export function leerCurp(valor) {
   const curp = (valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
   if (!CURP_RE.test(curp)) return null
   const suma = [...curp.slice(0, 17)].reduce((s, c, i) => s + CURP_VALORES.indexOf(c) * (18 - i), 0)
@@ -77,7 +77,7 @@ function discrepanciasCurp(curp, nombre, apPat, apMat) {
 
 const fecha = (iso) => new Date(`${iso}T00:00:00`)
 const mayuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1)
-const fechaLarga = (iso) => mayuscula(fecha(iso).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }))
+export const fechaLarga = (iso) => mayuscula(fecha(iso).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }))
 const diaCorto = (iso) => fecha(iso).toLocaleDateString('es-MX', { weekday: 'short' }).replace('.', '').toUpperCase()
 const mesCorto = (iso) => fecha(iso).toLocaleDateString('es-MX', { month: 'short' }).replace('.', '')
 const mesAnio = (iso) => mayuscula(fecha(iso).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' }).replace(' de ', ' '))
@@ -97,16 +97,16 @@ const VACIO = {
   curp_confirmada: false, sitio_web: '',
 }
 
-const entrada = 'w-full h-[52px] px-4 rounded-[14px] border-[1.5px] border-[#D5DEE8] bg-white text-base font-medium text-[#0B2545] placeholder:text-[#8A99AB] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]'
-const tarjeta = 'bg-white rounded-[22px] p-4'
+export const entrada = 'w-full h-[52px] px-4 rounded-[14px] border-[1.5px] border-[#D5DEE8] bg-white text-base font-medium text-[#0B2545] placeholder:text-[#8A99AB] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]'
+export const tarjeta = 'bg-white rounded-[22px] p-4'
 
 // Sede de la toma según la hora (la regla y las direcciones vienen del backend).
-function sedeDeHora(sedes, hora) {
+export function sedeDeHora(sedes, hora) {
   if (!hora || !sedes?.length) return null
   return sedes.find((s) => (!s.desde || hora >= s.desde) && (!s.hasta || hora < s.hasta)) || null
 }
 
-function TarjetaSede({ sede, titulo = 'Dónde es tu cita' }) {
+export function TarjetaSede({ sede, titulo = 'Dónde es tu cita' }) {
   return (
     <div className="bg-white rounded-[20px] px-4 py-3.5 flex flex-col gap-2.5 text-sm leading-snug">
       <p className="text-xs font-bold tracking-wider uppercase text-[#4A5B70]">{titulo}</p>
@@ -129,7 +129,7 @@ function TarjetaSede({ sede, titulo = 'Dónde es tu cita' }) {
   )
 }
 
-function Campo({ label, opcional, error, children }) {
+export function Campo({ label, opcional, error, children }) {
   return (
     <label className="flex flex-col gap-1.5 text-sm font-semibold">
       <span className="flex items-center justify-between gap-1 whitespace-nowrap">
@@ -142,7 +142,7 @@ function Campo({ label, opcional, error, children }) {
   )
 }
 
-const Error = ({ children }) => (children ? <p className="text-[13px] font-semibold text-[#B42318]">{children}</p> : null)
+export const Error = ({ children }) => (children ? <p className="text-[13px] font-semibold text-[#B42318]">{children}</p> : null)
 
 function Segmentado({ opciones, valor, onElegir }) {
   return (
@@ -157,7 +157,7 @@ function Segmentado({ opciones, valor, onElegir }) {
   )
 }
 
-function Chip({ activo, onClick, children, className = '' }) {
+export function Chip({ activo, onClick, children, className = '' }) {
   return (
     <button type="button" aria-pressed={activo} onClick={onClick}
       className={`border-[1.5px] transition ${className}`}
@@ -167,7 +167,7 @@ function Chip({ activo, onClick, children, className = '' }) {
   )
 }
 
-function Interruptor({ activo, onClick, children, linea = true }) {
+export function Interruptor({ activo, onClick, children, linea = true }) {
   return (
     <button type="button" role="switch" aria-checked={activo} onClick={onClick}
       className={`w-full flex items-center gap-3.5 py-3.5 text-left ${linea ? 'border-b border-[#E6ECF2]' : ''}`}>
@@ -180,7 +180,7 @@ function Interruptor({ activo, onClick, children, linea = true }) {
   )
 }
 
-function Rinones({ size = 24, relleno = false }) {
+export function Rinones({ size = 24, relleno = false }) {
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" strokeWidth="1.8" strokeLinejoin="round">
       <path d="M9 3C5.6 3 3.5 6.3 3.5 10.6S5.4 21 9.2 21c2.4 0 3-2.1 2.3-4-.6-1.6-.5-3 .3-4.2.9-1.3.9-3.1-.2-4.3C10.7 7.4 11.8 3 9 3z"
@@ -203,7 +203,6 @@ export default function RegistroPublicoPage() {
   const [errorEnvio, setErrorEnvio] = useState('')
   const [comprobante, setComprobante] = useState(null)
   const [fallaCarga, setFallaCarga] = useState(false)
-  const horariosRef = useRef(null)
 
   const cargarDisponibilidad = () =>
     getDisponibilidadRegistro().then((r) => setDisp(r.data)).catch(() => setFallaCarga(true))
@@ -313,61 +312,7 @@ export default function RegistroPublicoPage() {
     }
   }
 
-  // ── Comprobante ──
-  if (comprobante) {
-    const c = comprobante
-    return (
-      <Pantalla pie={<BotonPrincipal onClick={() => window.print()}>Guardar o imprimir</BotonPrincipal>}>
-        <div className="flex flex-col items-center gap-2 pt-1 text-center">
-          <div className="w-[72px] h-[72px] rounded-full bg-[#1E9E61] text-white flex items-center justify-center shadow-[0_0_0_10px_#D7F0E3] print:shadow-none">
-            <Check className="w-9 h-9" strokeWidth={3} />
-          </div>
-          <h1 className="mt-2.5 text-[26px] font-extrabold tracking-tight">¡Listo, {c.nombre.split(' ')[0]}!</h1>
-          <p className="text-[15px] leading-normal text-[#4A5B70]">
-            Tu cita quedó registrada.
-          </p>
-        </div>
-
-        <div className="bg-white rounded-3xl overflow-hidden shadow-[0_8px_24px_rgba(11,37,69,0.08)] print:shadow-none print:border print:border-slate-300">
-          <div className="p-[18px] bg-[#0B2545] text-white flex items-center justify-between gap-3 print:bg-white print:text-[#0B2545]">
-            <div>
-              <p className="text-xs font-bold tracking-wider uppercase text-white/70 print:text-slate-500">Tu cita</p>
-              <p className="mt-1 text-base font-bold">{fechaLarga(c.fecha)}</p>
-            </div>
-            {c.hora && <p className="text-[34px] font-extrabold tracking-tight">{c.hora}</p>}
-          </div>
-          <div className="relative mx-[18px] border-t-2 border-dashed border-[#D5DEE8]">
-            <span className="absolute -left-[30px] -top-[11px] w-5 h-5 rounded-full bg-[#EEF3F8] print:hidden" />
-            <span className="absolute -right-[30px] -top-[11px] w-5 h-5 rounded-full bg-[#EEF3F8] print:hidden" />
-          </div>
-          <div className="px-[18px] pt-4 pb-[18px] flex flex-col items-center gap-2">
-            <p className="text-[13px] font-semibold text-[#4A5B70]">Muestra este folio en recepción</p>
-            <div className="flex justify-center [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: c.codigo_barras_svg }} />
-            <p className="font-['JetBrains_Mono',monospace] text-2xl font-bold tracking-[0.2em]">{c.folio}</p>
-          </div>
-        </div>
-
-        {c.indicaciones.length > 0 && (
-          <div className="bg-[#FFF4E5] border border-[#F3D3A1] rounded-[20px] px-4 py-3.5 text-[#6B4100]">
-            <p className="mb-1.5 text-[15px] font-bold">Para tu cita</p>
-            {c.indicaciones.map((i) => <p key={i} className="text-sm leading-normal">• {i}</p>)}
-          </div>
-        )}
-
-        {c.sede && <TarjetaSede sede={c.sede} />}
-
-        <div className="bg-white rounded-[20px] px-4 py-3.5 flex flex-col gap-3 text-sm leading-snug">
-          <p className="text-[#4A5B70]"><span className="font-semibold text-[#0B2545]">Estudios:</span> {c.estudios.join(', ')}</p>
-          {!c.sede && <div className="flex gap-2.5"><MapPin className="w-[18px] h-[18px] shrink-0 mt-px" style={{ color: ACENTO }} /><span>{c.laboratorio.direccion}</span></div>}
-          <div className="flex gap-2.5 items-center">
-            <Phone className="w-[18px] h-[18px] shrink-0" style={{ color: ACENTO }} />
-            <a href={`tel:${c.laboratorio.telefono.replace(/\D/g, '')}`} className="font-bold" style={{ color: ACENTO }}>{c.laboratorio.telefono}</a>
-          </div>
-        </div>
-        <p className="text-xs text-[#4A5B70] text-center print:hidden">Toma una captura de pantalla de esta página o imprímela.</p>
-      </Pantalla>
-    )
-  }
+  if (comprobante) return <Comprobante c={comprobante} />
 
   if (fallaCarga) {
     return (
@@ -385,11 +330,7 @@ export default function RegistroPublicoPage() {
     return <Pantalla><div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin" style={{ color: ACENTO }} /></div></Pantalla>
   }
 
-  const diaElegido = disp.dias.find((d) => d.fecha === f.fecha)
   const sedes = opciones?.sedes || []
-  const gruposHoras = !diaElegido ? [] : [
-    ['Mañana', diaElegido.horarios.filter((h) => Number(h.slice(0, 2)) < 12)],
-    ['Tarde', diaElegido.horarios.filter((h) => Number(h.slice(0, 2)) >= 12)]]
   const sedeElegida = sedeDeHora(sedes, f.hora)
   const estudios = opciones.estudios_detalle || opciones.estudios.map((nombre) => ({ nombre }))
   const ultimo = paso === PASOS.length
@@ -712,65 +653,9 @@ export default function RegistroPublicoPage() {
 
       {paso === 4 && (
         <>
-          {disp.dias.length === 0 ? (
-            <p className="p-4 rounded-[20px] bg-[#FFF4E5] border border-[#F3D3A1] text-[#6B4100]">
-              Por ahora no hay lugares disponibles. Llama al laboratorio: {opciones.laboratorio.telefono}.
-            </p>
-          ) : (
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-baseline justify-between">
-                <p className="text-[15px] font-bold">Día</p>
-                <p className="text-[13px] font-semibold text-[#4A5B70]">{mesAnio(f.fecha || disp.dias[0].fecha)}</p>
-              </div>
-              <div className="flex gap-2.5 overflow-x-auto -mx-5 px-5 pt-0.5 pb-1.5 [scrollbar-width:none]">
-                {disp.dias.map((d) => {
-                  const on = f.fecha === d.fecha
-                  return (
-                    <button key={d.fecha} type="button" aria-pressed={on} aria-label={fechaLarga(d.fecha)}
-                      onClick={() => {
-                        setF((x) => ({ ...x, fecha: d.fecha, hora: d.horarios.length === 1 ? d.horarios[0] : '' }))
-                        setErrores((e) => ({ ...e, fecha: undefined }))
-                        setTimeout(() => horariosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
-                      }}
-                      className="shrink-0 w-[66px] h-[88px] rounded-[20px] border-[1.5px] flex flex-col items-center justify-center gap-0.5"
-                      style={{ background: on ? TINTA : '#FFFFFF', color: on ? '#FFFFFF' : TINTA, borderColor: on ? TINTA : BORDE }}>
-                      <span className="text-xs font-bold tracking-wider">{diaCorto(d.fecha)}</span>
-                      <span className="text-[26px] font-extrabold leading-tight">{fecha(d.fecha).getDate()}</span>
-                      <span className="text-xs font-semibold">{mesCorto(d.fecha)}</span>
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
-          {diaElegido && diaElegido.horarios.length > 0 && (
-            <div ref={horariosRef} className={`${tarjeta} flex flex-col gap-3`}>
-              <p className="text-[15px] font-bold">Hora</p>
-              {gruposHoras.filter(([, l]) => l.length).map(([t, lista]) => (
-                <div key={t} className="flex flex-col gap-2.5">
-                  <p className="text-xs font-bold tracking-wider uppercase text-[#4A5B70]">{t}</p>
-                  <div className="grid grid-cols-3 gap-2">
-                    {lista.map((h) => (
-                      <Chip key={h} activo={f.hora === h} onClick={() => { cambiar('hora', h); setErrores((e) => ({ ...e, fecha: undefined })) }}
-                        className="h-12 rounded-[14px] text-[15px] font-bold">{h}</Chip>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          <Error>{errores.fecha}</Error>
-
-          <div className="flex items-center gap-3 px-4 py-3.5 rounded-[18px] bg-[#0B2545] text-white">
-            <CalendarDays className="w-[22px] h-[22px] shrink-0" />
-            <p className="text-sm font-semibold leading-snug">
-              {f.fecha
-                ? `${fechaLarga(f.fecha)}${f.hora ? ` · ${f.hora} h` : diaElegido?.horarios.length ? ' · elige un horario' : ''}`
-                : 'Elige un día para ver los horarios'}
-            </p>
-          </div>
+          <SelectorCita dias={disp.dias} fechaSel={f.fecha} horaSel={f.hora} error={errores.fecha}
+            telefono={opciones.laboratorio.telefono}
+            onElegir={(fecha, hora) => { setF((x) => ({ ...x, fecha, hora })); setErrores((e) => ({ ...e, fecha: undefined })) }} />
         </>
       )}
 
@@ -832,7 +717,7 @@ export default function RegistroPublicoPage() {
   )
 }
 
-function BotonPrincipal({ onClick, children, deshabilitado = false, gris = false }) {
+export function BotonPrincipal({ onClick, children, deshabilitado = false, gris = false }) {
   return (
     <button type="button" onClick={onClick} disabled={deshabilitado}
       className="flex-1 h-14 rounded-2xl text-base font-bold flex items-center justify-center gap-2 disabled:opacity-70"
@@ -843,7 +728,7 @@ function BotonPrincipal({ onClick, children, deshabilitado = false, gris = false
   )
 }
 
-function Pantalla({ children, atras = null, extra = null, progreso = null, pie = null }) {
+export function Pantalla({ children, atras = null, extra = null, progreso = null, pie = null, pasos = PASOS, subtitulo = 'INAER · Registro de estudios' }) {
   return (
     <div className="min-h-dvh bg-[#EEF3F8] print:bg-white">
       <div className="min-h-dvh max-w-md mx-auto flex flex-col text-[#0B2545] font-['Plus_Jakarta_Sans',system-ui,sans-serif]">
@@ -859,13 +744,13 @@ function Pantalla({ children, atras = null, extra = null, progreso = null, pie =
             )}
             <div className="flex-1 min-w-0">
               <p className="text-[15px] font-bold leading-tight">Laboratorio de función renal</p>
-              <p className="mt-0.5 text-xs font-medium text-[#4A5B70]">INAER · Registro de estudios</p>
+              <p className="mt-0.5 text-xs font-medium text-[#4A5B70]">{subtitulo}</p>
             </div>
             {extra}
           </div>
           {progreso != null && (
             <div className="flex gap-1.5 px-5 pb-1.5">
-              {PASOS.map((p, i) => <div key={p} className="flex-1 h-1.5 rounded-full" style={{ background: i < progreso ? ACENTO : BORDE }} />)}
+              {pasos.map((p, i) => <div key={p} className="flex-1 h-1.5 rounded-full" style={{ background: i < progreso ? ACENTO : BORDE }} />)}
             </div>
           )}
         </header>
@@ -877,5 +762,133 @@ function Pantalla({ children, atras = null, extra = null, progreso = null, pie =
         )}
       </div>
     </div>
+  )
+}
+
+// Tira de días + horas agrupadas en mañana/tarde + resumen de lo elegido
+export function SelectorCita({ dias, fechaSel, horaSel, onElegir, error, telefono, vacio }) {
+  const horariosRef = useRef(null)
+  const diaElegido = dias.find((d) => d.fecha === fechaSel)
+  const gruposHoras = !diaElegido ? [] : [
+    ['Mañana', diaElegido.horarios.filter((h) => Number(h.slice(0, 2)) < 12)],
+    ['Tarde', diaElegido.horarios.filter((h) => Number(h.slice(0, 2)) >= 12)]]
+  return (
+    <>
+      {dias.length === 0 ? (
+        <p className="p-4 rounded-[20px] bg-[#FFF4E5] border border-[#F3D3A1] text-[#6B4100]">
+          {vacio || `Por ahora no hay lugares disponibles. Llama al laboratorio: ${telefono}.`}
+        </p>
+      ) : (
+        <div className="flex flex-col gap-2.5">
+          <div className="flex items-baseline justify-between">
+            <p className="text-[15px] font-bold">Día</p>
+            <p className="text-[13px] font-semibold text-[#4A5B70]">{mesAnio(fechaSel || dias[0].fecha)}</p>
+          </div>
+          <div className="flex gap-2.5 overflow-x-auto -mx-5 px-5 pt-0.5 pb-1.5 [scrollbar-width:none]">
+            {dias.map((d) => {
+              const on = fechaSel === d.fecha
+              return (
+                <button key={d.fecha} type="button" aria-pressed={on} aria-label={fechaLarga(d.fecha)}
+                  onClick={() => {
+                    onElegir(d.fecha, d.horarios.length === 1 ? d.horarios[0] : '')
+                    setTimeout(() => horariosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+                  }}
+                  className="shrink-0 w-[66px] h-[88px] rounded-[20px] border-[1.5px] flex flex-col items-center justify-center gap-0.5"
+                  style={{ background: on ? TINTA : '#FFFFFF', color: on ? '#FFFFFF' : TINTA, borderColor: on ? TINTA : BORDE }}>
+                  <span className="text-xs font-bold tracking-wider">{diaCorto(d.fecha)}</span>
+                  <span className="text-[26px] font-extrabold leading-tight">{fecha(d.fecha).getDate()}</span>
+                  <span className="text-xs font-semibold">{mesCorto(d.fecha)}</span>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {diaElegido && diaElegido.horarios.length > 0 && (
+        <div ref={horariosRef} className={`${tarjeta} flex flex-col gap-3`}>
+          <p className="text-[15px] font-bold">Hora</p>
+          {gruposHoras.filter(([, l]) => l.length).map(([t, lista]) => (
+            <div key={t} className="flex flex-col gap-2.5">
+              <p className="text-xs font-bold tracking-wider uppercase text-[#4A5B70]">{t}</p>
+              <div className="grid grid-cols-3 gap-2">
+                {lista.map((h) => (
+                  <Chip key={h} activo={horaSel === h} onClick={() => onElegir(fechaSel, h)}
+                    className="h-12 rounded-[14px] text-[15px] font-bold">{h}</Chip>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <Error>{error}</Error>
+
+      {dias.length > 0 && (
+        <div className="flex items-center gap-3 px-4 py-3.5 rounded-[18px] bg-[#0B2545] text-white">
+          <CalendarDays className="w-[22px] h-[22px] shrink-0" />
+          <p className="text-sm font-semibold leading-snug">
+            {fechaSel
+              ? `${fechaLarga(fechaSel)}${horaSel ? ` · ${horaSel} h` : diaElegido?.horarios.length ? ' · elige un horario' : ''}`
+              : 'Elige un día para ver los horarios'}
+          </p>
+        </div>
+      )}
+    </>
+  )
+}
+
+export function Comprobante({ c }) {
+  return (
+    <Pantalla pie={<BotonPrincipal onClick={() => window.print()}>Guardar o imprimir</BotonPrincipal>}>
+      <div className="flex flex-col items-center gap-2 pt-1 text-center">
+        <div className="w-[72px] h-[72px] rounded-full bg-[#1E9E61] text-white flex items-center justify-center shadow-[0_0_0_10px_#D7F0E3] print:shadow-none">
+          <Check className="w-9 h-9" strokeWidth={3} />
+        </div>
+        <h1 className="mt-2.5 text-[26px] font-extrabold tracking-tight">¡Listo, {c.nombre.split(' ')[0]}!</h1>
+        <p className="text-[15px] leading-normal text-[#4A5B70]">
+          Tu cita quedó registrada.
+        </p>
+      </div>
+
+      <div className="bg-white rounded-3xl overflow-hidden shadow-[0_8px_24px_rgba(11,37,69,0.08)] print:shadow-none print:border print:border-slate-300">
+        <div className="p-[18px] bg-[#0B2545] text-white flex items-center justify-between gap-3 print:bg-white print:text-[#0B2545]">
+          <div>
+            <p className="text-xs font-bold tracking-wider uppercase text-white/70 print:text-slate-500">Tu cita</p>
+            <p className="mt-1 text-base font-bold">{fechaLarga(c.fecha)}</p>
+            {c.fecha_consulta && <p className="mt-0.5 text-xs font-semibold text-white/70 print:text-slate-500">Tu consulta: {fechaLarga(c.fecha_consulta)}</p>}
+          </div>
+          {c.hora && <p className="text-[34px] font-extrabold tracking-tight">{c.hora}</p>}
+        </div>
+        <div className="relative mx-[18px] border-t-2 border-dashed border-[#D5DEE8]">
+          <span className="absolute -left-[30px] -top-[11px] w-5 h-5 rounded-full bg-[#EEF3F8] print:hidden" />
+          <span className="absolute -right-[30px] -top-[11px] w-5 h-5 rounded-full bg-[#EEF3F8] print:hidden" />
+        </div>
+        <div className="px-[18px] pt-4 pb-[18px] flex flex-col items-center gap-2">
+          <p className="text-[13px] font-semibold text-[#4A5B70]">Muestra este folio en recepción</p>
+          <div className="flex justify-center [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: c.codigo_barras_svg }} />
+          <p className="font-['JetBrains_Mono',monospace] text-2xl font-bold tracking-[0.2em]">{c.folio}</p>
+        </div>
+      </div>
+
+      {c.indicaciones.length > 0 && (
+        <div className="bg-[#FFF4E5] border border-[#F3D3A1] rounded-[20px] px-4 py-3.5 text-[#6B4100]">
+          <p className="mb-1.5 text-[15px] font-bold">Para tu cita</p>
+          {c.indicaciones.map((i) => <p key={i} className="text-sm leading-normal">• {i}</p>)}
+        </div>
+      )}
+
+      {c.sede && <TarjetaSede sede={c.sede} />}
+
+      <div className="bg-white rounded-[20px] px-4 py-3.5 flex flex-col gap-3 text-sm leading-snug">
+        <p className="text-[#4A5B70]"><span className="font-semibold text-[#0B2545]">Estudios:</span> {c.estudios.join(', ')}</p>
+        {!c.sede && <div className="flex gap-2.5"><MapPin className="w-[18px] h-[18px] shrink-0 mt-px" style={{ color: ACENTO }} /><span>{c.laboratorio.direccion}</span></div>}
+        <div className="flex gap-2.5 items-center">
+          <Phone className="w-[18px] h-[18px] shrink-0" style={{ color: ACENTO }} />
+          <a href={`tel:${c.laboratorio.telefono.replace(/\D/g, '')}`} className="font-bold" style={{ color: ACENTO }}>{c.laboratorio.telefono}</a>
+        </div>
+      </div>
+      <p className="text-xs text-[#4A5B70] text-center print:hidden">Toma una captura de pantalla de esta página o imprímela.</p>
+    </Pantalla>
   )
 }

@@ -5,6 +5,15 @@ API pública del autorregistro (sin sesión). Es lo único que se expone por el 
 - GET  /publico/registro/disponibilidad  días y horarios que se pueden elegir
 - POST /publico/registro                 datos + cita elegida -> folio del comprobante
 
+Seguimiento (pacientes que ya están en la base de datos y regresan cada 3-6 meses):
+- GET  /publico/seguimiento/opciones         estudios, indicaciones y sedes
+- POST /publico/seguimiento/verificar        CURP + últimos 4 dígitos del teléfono -> nombre de pila
+- GET  /publico/seguimiento/disponibilidad   días antes de su próxima consulta (?consulta=AAAA-MM-DD)
+- POST /publico/seguimiento                  identidad + fecha de consulta + cita elegida -> folio
+
+La búsqueda exige CURP y teléfono juntos y responde igual si la CURP no existe o el teléfono no coincide, para no
+revelar quién es paciente. No devuelve datos del expediente: solo el nombre de pila para que la persona se reconozca.
+
 Reglas (editables en Citas → Horarios): la primera fecha es hoy + N días hábiles; máximo un cupo de citas por
 autorregistro por día (además del cupo de cada franja). Solo escribe: nunca devuelve datos de otras personas ni
 indica si una CURP está registrada. Si la CURP ya existe, el perfil NO se modifica: los datos quedan por revisar en
@@ -29,7 +38,8 @@ from app.models import AgendaFranja, Cita, Paciente, PreRegistro
 from app.routes.citas import DIAS, _cita_activa
 from app.services.autorregistro import (
     COCINA_AGUA, DERECHOHABIENCIA, ESTADOS, NINGUN_PADECIMIENTO, PADECIMIENTOS, TIPOS_AGUA, codigo_barras_svg,
-    datos_de_curp, dias_inhabiles, discrepancias_curp, es_habil, nuevo_folio, sumar_dias_habiles,
+    datos_de_curp, dias_inhabiles, discrepancias_curp, es_habil, nuevo_folio, restar_dias_habiles,
+    sumar_dias_habiles,
 )
 from app.services.citas import ESTUDIOS, indicaciones_de
 from app.services.sedes import sede_para, sedes
@@ -58,10 +68,10 @@ def _ip(request: Request) -> str:
     return request.client.host if request.client else "desconocida"
 
 
-def _revisar_limite(request: Request) -> None:
-    limite = get_settings().PUBLICO_REGISTROS_POR_HORA
+def _revisar_limite(request: Request, tipo: str = "registro", limite: Optional[int] = None) -> None:
+    limite = limite or get_settings().PUBLICO_REGISTROS_POR_HORA
     ahora = time.monotonic()
-    cola = _envios[_ip(request)]
+    cola = _envios[(tipo, _ip(request))]
     while cola and ahora - cola[0] > 3600:
         cola.popleft()
     if len(cola) >= limite:
@@ -71,17 +81,39 @@ def _revisar_limite(request: Request) -> None:
 
 # ── Disponibilidad ────────────────────────────────────────────────────────────
 
+def _lista_estudios(valor: str) -> List[str]:
+    return [e.strip().upper() for e in valor.split(",") if e.strip().upper() in ESTUDIOS]
+
+
 def _estudios() -> List[str]:
-    return [e.strip().upper() for e in get_settings().PUBLICO_ESTUDIOS.split(",") if e.strip().upper() in ESTUDIOS]
+    return _lista_estudios(get_settings().PUBLICO_ESTUDIOS)
 
 
-async def _disponibilidad(db: AsyncSession) -> dict:
+def _estudios_seguimiento() -> List[str]:
+    return _lista_estudios(get_settings().SEGUIMIENTO_ESTUDIOS)
+
+
+def _ventana_seguimiento(consulta: date) -> tuple:
+    """(desde, hasta) en que se puede agendar antes de la consulta; hasta < desde si ya no hay margen."""
+    s = get_settings()
+    hasta = restar_dias_habiles(consulta, s.SEGUIMIENTO_DIAS_ANTES_CONSULTA + 1,
+                                dias_inhabiles(s.PUBLICO_DIAS_INHABILES))
+    return consulta - timedelta(days=s.SEGUIMIENTO_VENTANA_DIAS), hasta
+
+
+async def _disponibilidad(db: AsyncSession, desde: Optional[date] = None, hasta: Optional[date] = None,
+                          cupo_autorregistro: bool = True) -> dict:
+    """Días y horarios libres. Seguimiento usa su propia ventana y no consume el cupo diario de autorregistro
+    (solo el cupo de cada franja)."""
     s = get_settings()
     inhabiles = dias_inhabiles(s.PUBLICO_DIAS_INHABILES)
     hoy = tiempo.hoy()
     reglas = await cargar_reglas(db)
     primero = sumar_dias_habiles(hoy, reglas.dias_habiles_min, inhabiles)
     ultimo = hoy + timedelta(days=s.PUBLICO_DIAS_MAX)
+    if desde or hasta:
+        primero = max(primero, desde or primero)
+        ultimo = hasta or ultimo
 
     franjas = (await db.execute(select(AgendaFranja).where(AgendaFranja.activa.is_(True))
                                 .order_by(AgendaFranja.hora_inicio))).scalars().all()
@@ -97,7 +129,7 @@ async def _disponibilidad(db: AsyncSession) -> dict:
         if es_habil(d, inhabiles) and (not franjas or por_dia.get(d.weekday())):
             del_dia = [c for c in citas if c.fecha == d]
             publicas = sum(1 for c in del_dia if c.canal == "autorregistro")
-            if publicas < reglas.cupo_de(d):
+            if not cupo_autorregistro or publicas < reglas.cupo_de(d):
                 horarios = []
                 for f in por_dia.get(d.weekday(), []):
                     ocupados = sum(1 for c in del_dia if not c.sin_cita and c.hora is not None
@@ -307,6 +339,139 @@ async def registrar(payload: RegistroPublico, request: Request, db: AsyncSession
         "hora": payload.hora if hora else None,
         "estudios": [ESTUDIOS[e]["nombre"] for e in _estudios()],
         "indicaciones": indicaciones_de(_estudios()),
+        "laboratorio": {"nombre": s.LAB_NAME, "telefono": s.LAB_PHONE, "direccion": s.LAB_ADDRESS},
+        "sede": sede_para(hora),
+        "codigo_barras_svg": codigo_barras_svg(folio),
+    }
+
+
+# ── Seguimiento ───────────────────────────────────────────────────────────────
+
+class IdentidadSeguimiento(BaseModel):
+    curp: str = Field(min_length=18, max_length=25)
+    telefono4: str = Field(min_length=4, max_length=4, description="Últimos 4 dígitos del teléfono registrado")
+    sitio_web: Optional[str] = Field(None, max_length=200, description="Campo trampa: debe venir vacío")
+
+
+class CitaSeguimiento(IdentidadSeguimiento):
+    fecha_consulta: date
+    fecha: date
+    hora: Optional[str] = Field(None, max_length=5)
+    whatsapp: bool = False
+    acepta_aviso: bool = False
+
+
+def _no_encontrado() -> HTTPException:
+    return HTTPException(status.HTTP_404_NOT_FOUND, detail=(
+        "No encontramos un expediente con esa CURP y ese teléfono. Revisa los datos o llama al laboratorio: "
+        f"{get_settings().LAB_PHONE}."))
+
+
+async def _paciente_seguimiento(db: AsyncSession, datos: IdentidadSeguimiento, request: Request) -> Paciente:
+    _revisar_limite(request, "seguimiento", get_settings().SEGUIMIENTO_INTENTOS_POR_HORA)
+    if datos.sitio_web:
+        raise _no_encontrado()
+    curp = re.sub(r"\s", "", datos.curp).upper()
+    if not re.fullmatch(r"\d{4}", datos.telefono4):
+        raise _invalido("Escribe los últimos 4 dígitos de tu teléfono.")
+    paciente = (await db.execute(select(Paciente).where(Paciente.identificacion == curp))).scalar_one_or_none()
+    telefonos = [re.sub(r"\D", "", t or "") for t in ((paciente.telefono, paciente.whatsapp) if paciente else ())]
+    if not any(len(t) >= 4 and t.endswith(datos.telefono4) for t in telefonos):
+        raise _no_encontrado()
+    return paciente
+
+
+def _fecha_consulta_valida(consulta: date) -> None:
+    if consulta <= tiempo.hoy():
+        raise _invalido("La fecha de tu próxima consulta debe ser posterior a hoy.")
+    if consulta > tiempo.hoy() + timedelta(days=get_settings().SEGUIMIENTO_CONSULTA_MAX_DIAS):
+        raise _invalido("Revisa la fecha de tu próxima consulta: está demasiado lejos.")
+
+
+@router.get("/seguimiento/opciones")
+async def opciones_seguimiento():
+    s = get_settings()
+    estudios = _estudios_seguimiento()
+    return {
+        "estudios_detalle": [{"nombre": ESTUDIOS[e]["nombre"], "muestra": ESTUDIOS[e]["muestra"],
+                              "descripcion": ESTUDIOS[e].get("descripcion")} for e in estudios],
+        "indicaciones": indicaciones_de(estudios),
+        "dias_antes_consulta": s.SEGUIMIENTO_DIAS_ANTES_CONSULTA,
+        "sedes": sedes(),
+        "aviso_privacidad_url": s.PUBLICO_AVISO_PRIVACIDAD_URL,
+        "laboratorio": {"nombre": s.LAB_NAME, "telefono": s.LAB_PHONE, "direccion": s.LAB_ADDRESS},
+    }
+
+
+@router.post("/seguimiento/verificar")
+async def verificar_seguimiento(datos: IdentidadSeguimiento, request: Request, db: AsyncSession = Depends(get_db)):
+    paciente = await _paciente_seguimiento(db, datos, request)
+    previa = await _cita_activa(db, paciente.id)
+    return {
+        "nombre": (paciente.nombre or "").split(" ")[0].title(),
+        "cita_activa": {"fecha": previa.fecha, "hora": previa.hora.strftime("%H:%M") if previa.hora else None}
+        if previa else None,
+    }
+
+
+@router.get("/seguimiento/disponibilidad")
+async def disponibilidad_seguimiento(consulta: date, db: AsyncSession = Depends(get_db)):
+    _fecha_consulta_valida(consulta)
+    desde, hasta = _ventana_seguimiento(consulta)
+    disp = await _disponibilidad(db, desde, hasta, cupo_autorregistro=False) if hasta >= desde else \
+        {"primer_dia": None, "con_horario": True, "dias": []}
+    return {**disp, "ultimo_dia": hasta}
+
+
+@router.post("/seguimiento", status_code=status.HTTP_201_CREATED)
+async def agendar_seguimiento(payload: CitaSeguimiento, request: Request, db: AsyncSession = Depends(get_db)):
+    s = get_settings()
+    paciente = await _paciente_seguimiento(db, payload, request)
+    if not payload.acepta_aviso:
+        raise _invalido("Para agendar debes aceptar el aviso de privacidad.")
+    _fecha_consulta_valida(payload.fecha_consulta)
+    if await _cita_activa(db, paciente.id):
+        raise HTTPException(status.HTTP_409_CONFLICT, detail=(
+            f"Ya tienes una cita agendada. Si necesitas cambiarla, llama al laboratorio: {s.LAB_PHONE}."))
+
+    desde, hasta = _ventana_seguimiento(payload.fecha_consulta)
+    disp = await _disponibilidad(db, desde, hasta, cupo_autorregistro=False)
+    dia = next((d for d in disp["dias"] if d["fecha"] == payload.fecha), None)
+    if not dia:
+        raise HTTPException(status.HTTP_409_CONFLICT,
+                            detail="Ese día ya no está disponible. Elige otra fecha.")
+    hora = None
+    if disp["con_horario"]:
+        if payload.hora not in dia["horarios"]:
+            raise HTTPException(status.HTTP_409_CONFLICT,
+                                detail="Ese horario ya no tiene lugares disponibles. Elige otro.")
+        hora = dtime.fromisoformat(payload.hora)
+
+    if payload.whatsapp and not paciente.whatsapp_consent:
+        paciente.whatsapp_consent = True
+        paciente.whatsapp = paciente.whatsapp or paciente.telefono
+    estudios = _estudios_seguimiento()
+    cita = Cita(paciente_id=paciente.id, fecha=payload.fecha, hora=hora, estado="agendada", sin_cita=False,
+                canal="seguimiento", estudios=json.dumps(estudios), fecha_consulta=payload.fecha_consulta,
+                notas="Seguimiento agendado en línea")
+    db.add(cita)
+    await db.flush()
+    folio = nuevo_folio()
+    while (await db.execute(select(func.count(PreRegistro.id)).where(PreRegistro.folio == folio))).scalar():
+        folio = nuevo_folio()
+    db.add(PreRegistro(folio=folio, cita_id=cita.id, paciente_id=paciente.id, curp=paciente.identificacion,
+                       estado="aplicado", datos=json.dumps({"seguimiento": True}, ensure_ascii=False)))
+    await db.commit()
+
+    return {
+        "folio": folio,
+        "nombre": (paciente.nombre or "").split(" ")[0].title(),
+        "fecha": cita.fecha,
+        "dia": DIAS[cita.fecha.weekday()],
+        "hora": payload.hora if hora else None,
+        "fecha_consulta": payload.fecha_consulta,
+        "estudios": [ESTUDIOS[e]["nombre"] for e in estudios],
+        "indicaciones": indicaciones_de(estudios),
         "laboratorio": {"nombre": s.LAB_NAME, "telefono": s.LAB_PHONE, "direccion": s.LAB_ADDRESS},
         "sede": sede_para(hora),
         "codigo_barras_svg": codigo_barras_svg(folio),

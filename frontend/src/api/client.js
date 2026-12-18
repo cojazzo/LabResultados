@@ -235,3 +235,7 @@ const publico = axios.create({ baseURL: '/api/publico', headers: { 'Content-Type
 export const getOpcionesRegistro = () => publico.get('/registro/opciones')
 export const getDisponibilidadRegistro = () => publico.get('/registro/disponibilidad')
 export const enviarRegistro = (data) => publico.post('/registro', data)
+export const getOpcionesSeguimiento = () => publico.get('/seguimiento/opciones')
+export const verificarSeguimiento = (data) => publico.post('/seguimiento/verificar', data)
+export const getDisponibilidadSeguimiento = (consulta) => publico.get('/seguimiento/disponibilidad', { params: { consulta } })
+export const agendarSeguimiento = (data) => publico.post('/seguimiento', data)

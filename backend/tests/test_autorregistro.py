@@ -287,3 +287,57 @@ async def test_opciones_incluye_sedes(client):
     op = (await client.get("/api/publico/registro/opciones")).json()
     assert [s["clave"] for s in op["sedes"]] == ["inaer", "laboratorio"]
     assert any("3 horas" in i for i in op["indicaciones"])
+
+
+@pytest.mark.asyncio
+async def test_seguimiento(client, db_session):
+    from app.services.autorregistro import dias_inhabiles, restar_dias_habiles
+    curp = curp_sintetica("XEXX750505HASRRS0")
+    db_session.add(Paciente(identificacion=curp, nombre="PRUEBA SEGUIMIENTO", apellido="SINTETICO",
+                            telefono="4490001234"))
+    await db_session.commit()
+
+    # Tamizaje sin EGO; seguimiento con sus propios estudios
+    op = (await client.get("/api/publico/registro/opciones")).json()
+    assert "Examen general de orina" not in op["estudios"]
+    op_seg = (await client.get("/api/publico/seguimiento/opciones")).json()
+    assert op_seg["estudios_detalle"]
+
+    # Identidad: CURP + últimos 4 del teléfono; misma respuesta si no existe o no coincide
+    r = await client.post("/api/publico/seguimiento/verificar", json={"curp": curp, "telefono4": "9999"})
+    assert r.status_code == 404
+    r2 = await client.post("/api/publico/seguimiento/verificar",
+                           json={"curp": curp_sintetica("XEXX750506HASRRS0"), "telefono4": "1234"})
+    assert r2.status_code == 404 and r2.json()["detail"] == r.json()["detail"]
+    r = await client.post("/api/publico/seguimiento/verificar", json={"curp": curp.lower(), "telefono4": "1234"})
+    assert r.status_code == 200 and r.json() == {"nombre": "Prueba", "cita_activa": None}
+
+    # Días: nunca en los 2 días hábiles previos a la consulta
+    consulta = tiempo.hoy() + timedelta(days=40)
+    disp = (await client.get(f"/api/publico/seguimiento/disponibilidad?consulta={consulta}")).json()
+    limite = restar_dias_habiles(consulta, 3, dias_inhabiles(""))
+    assert disp["ultimo_dia"] == limite.isoformat()
+    fechas = [d["fecha"] for d in disp["dias"]]
+    assert fechas and max(fechas) <= limite.isoformat()
+    assert min(fechas) >= (consulta - timedelta(days=30)).isoformat()
+    # Consulta demasiado próxima: sin días
+    pronto = (await client.get(
+        f"/api/publico/seguimiento/disponibilidad?consulta={tiempo.hoy() + timedelta(days=2)}")).json()
+    assert pronto["dias"] == []
+
+    cuerpo = {"curp": curp, "telefono4": "1234", "fecha_consulta": str(consulta), "acepta_aviso": True,
+              "whatsapp": True}
+    r = await client.post("/api/publico/seguimiento", json={**cuerpo, "fecha": str(consulta - timedelta(days=1))})
+    assert r.status_code == 409                                  # dentro de los 2 días previos
+    r = await client.post("/api/publico/seguimiento", json={**cuerpo, "fecha": fechas[0]})
+    assert r.status_code == 201, r.text
+    assert r.json()["folio"] and r.json()["fecha_consulta"] == str(consulta)
+    cita = (await db_session.execute(select(Cita).where(Cita.canal == "seguimiento"))).scalar_one()
+    assert cita.fecha_consulta == consulta and cita.fecha.isoformat() == fechas[0]
+    pre = (await db_session.execute(select(PreRegistro).where(PreRegistro.cita_id == cita.id))).scalar_one()
+    assert pre.estado == "aplicado"
+    # Una cita activa a la vez
+    r = await client.post("/api/publico/seguimiento", json={**cuerpo, "fecha": fechas[-1]})
+    assert r.status_code == 409
+    r = await client.post("/api/publico/seguimiento/verificar", json={"curp": curp, "telefono4": "1234"})
+    assert r.json()["cita_activa"]["fecha"] == fechas[0]

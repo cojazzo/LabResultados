@@ -809,8 +809,10 @@ export default function CitasPage() {
                         {horaCorta(c.hora) || '—'}
                       </span>
                       {c.sin_cita && <span className="text-[10px] font-semibold text-amber-600 uppercase">sin cita</span>}
-                      {c.canal === 'autorregistro' && (
-                        <span className="block text-[10px] font-semibold text-teal-700 uppercase" title={`Folio ${c.folio}`}>en línea</span>
+                      {(c.canal === 'autorregistro' || c.canal === 'seguimiento') && (
+                        <span className="block text-[10px] font-semibold text-teal-700 uppercase" title={`Folio ${c.folio}`}>
+                          {c.canal === 'seguimiento' ? 'seguimiento en línea' : 'en línea'}
+                        </span>
                       )}
                       {c.alerta_curp?.length > 0 && (
                         <span className="block text-[10px] font-semibold text-red-600 uppercase">verificar curp</span>

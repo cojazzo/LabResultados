@@ -118,6 +118,17 @@ def sumar_dias_habiles(desde: date, n: int, inhabiles: Iterable[date]) -> date:
     return d
 
 
+def restar_dias_habiles(desde: date, n: int, inhabiles: Iterable[date]) -> date:
+    """Fecha que cae N días hábiles antes de `desde`."""
+    inhabiles = set(inhabiles)
+    d, contados = desde, 0
+    while contados < n:
+        d -= timedelta(days=1)
+        if es_habil(d, inhabiles):
+            contados += 1
+    return d
+
+
 def nuevo_folio() -> str:
     """Folio del comprobante: R + 7 caracteres aleatorios (no adivinable, fácil de dictar)."""
     return "R" + "".join(secrets.choice(_FOLIO_ALFABETO) for _ in range(7))
