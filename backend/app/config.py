@@ -44,6 +44,9 @@ class Settings(BaseSettings):
     N8N_OUTLOOK_WEBHOOK_URL: str = "http://n8n:5678/webhook/enviar-resultados"
     N8N_OUTLOOK_WEBHOOK_SECRET: str
 
+    # Conexión en línea con el UC-1000: token que manda el listener en X-UC1000-Token
+    UC1000_TOKEN: Optional[str] = None
+
     # Twilio (WhatsApp) - DEPRECATED en backend (se mueve a n8n)
     TWILIO_ACCOUNT_SID: str = "your-twilio-sid"
     TWILIO_AUTH_TOKEN: str = "your-twilio-token"
@@ -78,7 +81,9 @@ class Settings(BaseSettings):
     SEGUIMIENTO_CONSULTA_MAX_DIAS: int = 270  # hasta cuántos días adelante puede estar la consulta
     SEGUIMIENTO_INTENTOS_POR_HORA: int = 10   # búsquedas de expediente por IP por hora
     PUBLICO_REGISTROS_POR_HORA: int = 5       # envíos por IP por hora
-    PUBLICO_AVISO_PRIVACIDAD_URL: Optional[str] = None
+    # Aviso de privacidad integral vigente del INAER (publicado en aguascalientes.gob.mx)
+    PUBLICO_AVISO_PRIVACIDAD_URL: Optional[str] = (
+        "https://www.aguascalientes.gob.mx/INAER/pdf/AVISO_PRIVACIDAD/aviso%20de%20privacidad%20integral.pdf")
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
