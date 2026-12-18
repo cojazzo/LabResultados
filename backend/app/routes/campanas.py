@@ -8,6 +8,7 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, desc
 from sqlalchemy.orm import selectinload
+from app.core import tiempo
 from app.database import get_db
 from app.models import Campana, CampanaPaciente, Paciente, Resultado, ReporteGenerado, User
 from app.core.security import get_current_user
@@ -484,7 +485,7 @@ async def exportar_pdfs_campana(
 
     zip_buffer.seek(0)
     slug = campana.slug or f"campana-{campana.id}"
-    filename = f"Reportes_{slug}_{date.today().isoformat()}.zip"
+    filename = f"Reportes_{slug}_{tiempo.hoy().isoformat()}.zip"
 
     headers = {
         "Content-Disposition": f'attachment; filename="{filename}"',

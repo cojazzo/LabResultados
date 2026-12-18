@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import tiempo
 from app.core.security import get_current_user
 from app.database import get_db
 from app.models import Campana, CampanaPaciente, User
@@ -71,7 +72,7 @@ async def alta_paciente(
     sexo = {"M": "M", "MASCULINO": "M", "H": "M", "F": "F", "FEMENINO": "F"}.get(payload.sexo.strip().upper())
     if not sexo:
         raise _invalido("sexo", "debe ser M o F")
-    if payload.fecha_nacimiento > date.today() or payload.fecha_nacimiento.year < 1900:
+    if payload.fecha_nacimiento > tiempo.hoy() or payload.fecha_nacimiento.year < 1900:
         raise _invalido("fecha_nacimiento", "fecha no válida")
 
     curp = None

@@ -10,6 +10,7 @@ import unicodedata
 from datetime import date, timedelta
 from typing import Iterable, List, Optional, Set
 
+from app.core import tiempo
 from app.services.identidad import curp_valida
 
 DERECHOHABIENCIA = ["IMSS", "INSABI", "ISSSTE"]   # + "Otro" con texto libre
@@ -63,7 +64,7 @@ def datos_de_curp(valor) -> Optional[dict]:
         nacimiento = date(anio, int(curp[6:8]), int(curp[8:10]))
     except ValueError:
         return None
-    if nacimiento > date.today():
+    if nacimiento > tiempo.hoy():
         return None
     return {
         "curp": curp,
@@ -90,7 +91,7 @@ def descanso_obligatorio(anio: int) -> Set[date]:
 
 def dias_inhabiles(texto: str, desde: Optional[date] = None) -> Set[date]:
     """Descanso obligatorio de este año y el siguiente, más los días que configure el laboratorio."""
-    base = (desde or date.today()).year
+    base = (desde or tiempo.hoy()).year
     salida = descanso_obligatorio(base) | descanso_obligatorio(base + 1)
     for parte in (texto or "").split(","):
         parte = parte.strip()

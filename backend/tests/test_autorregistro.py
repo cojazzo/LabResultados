@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import pytest
 from sqlalchemy import select
 
+from app.core import tiempo
 from app.models import Cita, Paciente, PreRegistro
 from app.routes import publico
 from app.services.autorregistro import _CURP_VALORES, datos_de_curp, sumar_dias_habiles
@@ -52,7 +53,7 @@ def test_curp_y_dias_habiles():
 async def test_registro_publico_y_limites(client, auth_headers, db_session):
     disp = (await client.get("/api/publico/registro/disponibilidad")).json()
     primero = date.fromisoformat(disp["primer_dia"])
-    assert primero == sumar_dias_habiles(date.today(), 2, set())
+    assert primero == sumar_dias_habiles(tiempo.hoy(), 2, set())
     assert all(date.fromisoformat(d["fecha"]) >= primero and date.fromisoformat(d["fecha"]).weekday() < 5
                for d in disp["dias"])
     # Elegir un día que nadie más usa en estas pruebas
@@ -60,7 +61,7 @@ async def test_registro_publico_y_limites(client, auth_headers, db_session):
 
     # Antes de la primera fecha permitida: no se acepta
     r = await client.post("/api/publico/registro",
-                          json=formulario(curp_sintetica("XEXX800315MASRRA0"), date.today().isoformat()))
+                          json=formulario(curp_sintetica("XEXX800315MASRRA0"), tiempo.hoy().isoformat()))
     assert r.status_code == 409
 
     # CURP inválida, campo trampa y aviso sin aceptar
@@ -244,7 +245,7 @@ async def test_reglas_editables_y_periodos(client, auth_headers):
     assert len(r.json()["periodos"]) == 2
     disp = (await client.get("/api/publico/registro/disponibilidad")).json()
     from app.services.autorregistro import dias_inhabiles
-    assert disp["primer_dia"] == sumar_dias_habiles(date.today(), 3, dias_inhabiles("")).isoformat()
+    assert disp["primer_dia"] == sumar_dias_habiles(tiempo.hoy(), 3, dias_inhabiles("")).isoformat()
     fechas = [d["fecha"] for d in disp["dias"]]
     assert d1 not in fechas and d2 in fechas
     r = await client.post("/api/publico/registro", json=formulario(curp_sintetica("XEXX900101HASRRJ0"), d2))
@@ -257,3 +258,13 @@ async def test_reglas_editables_y_periodos(client, auth_headers):
     r = await client.put("/api/agenda/autorregistro", headers=auth_headers,
                          json={"cupo_diario": 7, "dias_habiles_min": 2, "periodos": []})
     assert r.status_code == 200 and r.json()["periodos"] == []
+
+
+def test_hoy_usa_la_hora_del_laboratorio():
+    # El servidor corre en UTC: "hoy" debe ser el día de Aguascalientes, no el de UTC
+    from datetime import datetime, timezone
+    from zoneinfo import ZoneInfo
+    local = datetime.now(ZoneInfo("America/Mexico_City"))
+    assert tiempo.hoy() == local.date()
+    assert abs((tiempo.ahora() - local.replace(tzinfo=None)).total_seconds()) < 60
+    assert tiempo.ahora().tzinfo is None and datetime.now(timezone.utc).utcoffset().total_seconds() == 0

@@ -17,6 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.core import tiempo
 from app.core.security import get_current_user, get_current_user_or_system
 from app.database import get_db
 from app.models import (AgendaFranja, AgendaParametro, Cita, CupoEspecial, Muestra, MuestraEvento, Paciente,
@@ -226,7 +227,7 @@ async def _validar_cupo(db: AsyncSession, fecha: date, hora: Optional[time], exc
 async def _cita_activa(db: AsyncSession, paciente_id: int, excluir_id: Optional[int] = None) -> Optional[Cita]:
     """Cita pendiente de la persona: agendada de hoy en adelante, o con llegada y muestras sin tomar."""
     q = select(Cita).where(Cita.paciente_id == paciente_id, (
-        ((Cita.estado == "agendada") & (Cita.fecha >= date.today())) | (Cita.estado == "llego")))
+        ((Cita.estado == "agendada") & (Cita.fecha >= tiempo.hoy())) | (Cita.estado == "llego")))
     if excluir_id:
         q = q.where(Cita.id != excluir_id)
     return (await db.execute(q.limit(1))).scalar_one_or_none()
@@ -245,9 +246,9 @@ async def _registrar_llegada(db: AsyncSession, cita: Cita, id_peticion: Optional
     if cita.estado == "agendada":
         cita.estado = "llego"
         cita.llegada_at = ahora()
-        if cita.fecha != date.today():   # llegó otro día del agendado: la toma es hoy
+        if cita.fecha != tiempo.hoy():   # llegó otro día del agendado: la toma es hoy
             cita.notas = ((cita.notas + "\n") if cita.notas else "") + f"Agendada para {cita.fecha.isoformat()}"
-            cita.fecha = date.today()
+            cita.fecha = tiempo.hoy()
     await crear_muestras(db, cita, usuario.id)
 
 
@@ -300,7 +301,7 @@ class ReglasAutorregistroIn(BaseModel):
 
 async def _reglas_out(db: AsyncSession) -> dict:
     r = await cargar_reglas(db)
-    hoy = date.today()
+    hoy = tiempo.hoy()
     vigente = r.periodo_de(hoy)
     return {
         "cupo_diario": r.cupo_diario, "dias_habiles_min": r.dias_habiles_min,
@@ -337,11 +338,11 @@ async def guardar_reglas_autorregistro(payload: ReglasAutorregistroIn, db: Async
         else:
             db.add(AgendaParametro(clave=clave, valor=str(valor), actualizado_por=user.id))
     # Los periodos ya terminados se conservan como historial; se reemplazan los vigentes y futuros
-    for actual in (await db.execute(select(CupoEspecial).where(CupoEspecial.fecha_fin >= date.today()))).scalars():
+    for actual in (await db.execute(select(CupoEspecial).where(CupoEspecial.fecha_fin >= tiempo.hoy()))).scalars():
         await db.delete(actual)
     await db.flush()
     for p in periodos:
-        if p.fecha_fin >= date.today():
+        if p.fecha_fin >= tiempo.hoy():
             db.add(CupoEspecial(**p.model_dump()))
     await db.commit()
     return await _reglas_out(db)
@@ -369,8 +370,8 @@ async def disponibilidad(
         fr = por_dia.get(d.weekday(), [])
         if not fr:
             continue
-        if d == date.today():   # hoy solo las franjas que no han terminado
-            fr = [f for f in fr if f.hora_fin > datetime.now().time()]
+        if d == tiempo.hoy():   # hoy solo las franjas que no han terminado
+            fr = [f for f in fr if f.hora_fin > tiempo.hora_actual()]
             if not fr:
                 continue
         franjas_dia = []
@@ -411,7 +412,7 @@ async def listar_citas(
     elif paciente_id:
         q = q.where(Cita.paciente_id == paciente_id).order_by(Cita.fecha.desc())
     else:
-        q = q.where(Cita.fecha == (fecha or date.today())).order_by(Cita.hora.is_(None), Cita.hora, Cita.id)
+        q = q.where(Cita.fecha == (fecha or tiempo.hoy())).order_by(Cita.hora.is_(None), Cita.hora, Cita.id)
     if estado:
         q = q.where(Cita.estado == estado)
     return [_cita_out(c) for c in (await db.execute(q)).scalars().all()]
@@ -440,11 +441,11 @@ async def crear_cita(payload: CitaCrear, db: AsyncSession = Depends(get_db),
                                    f"el {previa.fecha.strftime('%d/%m/%Y')} (id {previa.id}): reprográmala")
 
     if payload.sin_cita:
-        fecha, hora = date.today(), payload.hora or datetime.now().time().replace(second=0, microsecond=0)
+        fecha, hora = tiempo.hoy(), payload.hora or tiempo.hora_actual().replace(second=0, microsecond=0)
     else:
         if not payload.fecha:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Indica la fecha de la cita")
-        if payload.fecha < date.today():
+        if payload.fecha < tiempo.hoy():
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="La fecha ya pasó")
         fecha = payload.fecha
         hora = await _validar_cupo(db, fecha, payload.hora)
@@ -503,7 +504,7 @@ async def actualizar_cita(cita_id: int, payload: CitaActualizar, db: AsyncSessio
     if "fecha" in cambios or "hora" in cambios or nuevo_estado == "agendada":
         fecha = payload.fecha or cita.fecha
         hora = payload.hora if "hora" in cambios else cita.hora
-        if fecha < date.today():
+        if fecha < tiempo.hoy():
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="La fecha ya pasó")
         if not cita.sin_cita:
             hora = await _validar_cupo(db, fecha, hora, excluir_id=cita.id)
@@ -564,7 +565,7 @@ async def etiquetas(
 async def cerrar_dia(fecha: date = Query(...), db: AsyncSession = Depends(get_db),
                      user: User = Depends(get_current_user)):
     """Marca como `no_asistio` las citas agendadas de un día que ya terminó (o de hoy, al cierre)."""
-    if fecha > date.today():
+    if fecha > tiempo.hoy():
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="Ese día aún no llega")
     citas = (await db.execute(select(Cita).where(Cita.fecha == fecha, Cita.estado == "agendada"))).scalars().all()
     for c in citas:
@@ -583,7 +584,7 @@ async def recordatorios(
     Citas agendadas a las que falta enviar recordatorio, con su teléfono e indicaciones. Pensado para el
     workflow de n8n que envía el WhatsApp; solo incluye a quien dio consentimiento de WhatsApp.
     """
-    fecha = fecha or date.today() + timedelta(days=1)
+    fecha = fecha or tiempo.hoy() + timedelta(days=1)
     citas = (await db.execute(select(Cita).options(selectinload(Cita.paciente)).where(
         Cita.fecha == fecha, Cita.estado == "agendada", Cita.recordatorio_enviado_at.is_(None)))).scalars().all()
     salida = []
@@ -615,7 +616,7 @@ async def marcar_recordatorio(cita_id: int, db: AsyncSession = Depends(get_db),
 
 @router.get("/indicadores")
 async def indicadores(
-    desde: date = Query(default_factory=lambda: date.today() - timedelta(days=30)),
+    desde: date = Query(default_factory=lambda: tiempo.hoy() - timedelta(days=30)),
     hasta: date = Query(default_factory=date.today),
     db: AsyncSession = Depends(get_db),
     _u: User = Depends(get_current_user),
@@ -624,7 +625,7 @@ async def indicadores(
     citas = (await db.execute(select(Cita).options(selectinload(Cita.muestras)).where(
         Cita.fecha >= desde, Cita.fecha <= hasta))).scalars().all()
     agendadas = [c for c in citas if not c.sin_cita and c.estado != "cancelada"]
-    vencidas = [c for c in agendadas if c.fecha < date.today() or c.estado != "agendada"]
+    vencidas = [c for c in agendadas if c.fecha < tiempo.hoy() or c.estado != "agendada"]
     no_asistio = sum(1 for c in vencidas if c.estado == "no_asistio")
     atendidas = [c for c in citas if c.estado in ("llego", "tomada")]
     sin_cita = sum(1 for c in atendidas if c.sin_cita)
@@ -810,7 +811,7 @@ async def incidencia(muestra_id: int, payload: IncidenciaIn, db: AsyncSession = 
 
     cita_id = m.cita_id
     if payload.nueva_cita:
-        if payload.nueva_cita < date.today():
+        if payload.nueva_cita < tiempo.hoy():
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, detail="La nueva fecha ya pasó")
         estudios = [e for e in estudios_de(m.cita) if ESTUDIOS.get(e, {}).get("muestra") == m.tipo]
         nueva = Cita(paciente_id=m.paciente_id, fecha=payload.nueva_cita, hora=None, estado="agendada",
@@ -835,7 +836,7 @@ async def seguimiento(
     24 h tomadas sin resultado o más de 2 h con etiqueta sin toma. Antes cierra las que ya tienen resultado.
     También lista los resultados huérfanos (sin cita con llegada).
     """
-    desde = date.today() - timedelta(days=dias)
+    desde = tiempo.hoy() - timedelta(days=dias)
     muestras = (await db.execute(
         select(Muestra).join(Cita, Cita.id == Muestra.cita_id)
         .where(Cita.fecha >= desde, Muestra.estado.in_(ESTADOS_ABIERTOS))
@@ -882,7 +883,7 @@ async def seguimiento(
         "en_alerta": sum(1 for a in abiertas if a["alerta"]),
         "incidencias": [{**_muestra_out(m).model_dump(), "cita_id": m.cita_id, "fecha_cita": m.cita.fecha,
                          "paciente": nombre_completo_paciente(m.cita.paciente)} for m in incidencias],
-        "huerfanos": await resultados_huerfanos(db, desde, date.today()),
+        "huerfanos": await resultados_huerfanos(db, desde, tiempo.hoy()),
     }
 
 

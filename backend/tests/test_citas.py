@@ -6,10 +6,11 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
+from app.core import tiempo
 from app.models import Lote, Paciente, Peticion, Prueba, Resultado
 from app.services.citas import normalizar_estudios, tipos_requeridos
 
-MANANA = date.today() + timedelta(days=1)
+MANANA = tiempo.hoy() + timedelta(days=1)
 
 
 async def nuevo_paciente(db, ident, nombre="SINTETICA", whatsapp=None, consent=False):
@@ -80,7 +81,7 @@ async def test_flujo_cita_llegada_toma_y_resultado(client, auth_headers, db_sess
                           json={"id_peticion": "99930001"})
     assert r.status_code == 200, r.text
     cita = r.json()
-    assert cita["estado"] == "llego" and cita["fecha"] == date.today().isoformat()
+    assert cita["estado"] == "llego" and cita["fecha"] == tiempo.hoy().isoformat()
     assert [m["tipo"] for m in cita["muestras"]] == ["suero", "orina"]
     assert all(m["codigo"].startswith("M") and m["estado"] == "pendiente" for m in cita["muestras"])
     pet = (await db.execute(select(Peticion).where(Peticion.id_peticion == "99930001"))).scalar_one()
@@ -118,7 +119,7 @@ async def test_flujo_cita_llegada_toma_y_resultado(client, auth_headers, db_sess
     db.add(lote)
     await db.flush()
     db.add(Resultado(paciente_id=ana.id, prueba_id=prueba.id, lote_id=lote.id, valor=Decimal("0.9"),
-                     fecha_toma=date.today(), fuente="vitros"))
+                     fecha_toma=tiempo.hoy(), fuente="vitros"))
     await db.commit()
 
     seg = (await client.get("/api/muestras/seguimiento", headers=auth_headers)).json()
@@ -139,7 +140,7 @@ async def test_flujo_cita_llegada_toma_y_resultado(client, auth_headers, db_sess
     assert orina["codigo"] in {i["codigo"] for i in seg["incidencias"]}
 
     ind = (await client.get("/api/citas/indicadores", headers=auth_headers,
-                            params={"desde": date.today().isoformat(), "hasta": MANANA.isoformat()})).json()
+                            params={"desde": tiempo.hoy().isoformat(), "hasta": MANANA.isoformat()})).json()
     assert ind["muestras_perdidas"] >= 1 and ind["atendidas"] >= 1
 
 
@@ -159,7 +160,7 @@ async def test_sin_cita_y_conflicto_de_peticion(client, auth_headers, db_session
 
     # La misma petición para otra persona: conflicto, no se registra la llegada
     r = await client.post("/api/citas", headers=auth_headers, json={
-        "paciente_id": dora.id, "fecha": (date.today() + timedelta(days=3)).isoformat(), "estudios": ["CRTS"],
+        "paciente_id": dora.id, "fecha": (tiempo.hoy() + timedelta(days=3)).isoformat(), "estudios": ["CRTS"],
         "id_peticion": "99930002"})
     assert r.status_code == 201
     r2 = await client.post(f"/api/citas/{r.json()['id']}/llegada", headers=auth_headers, json={})
@@ -176,7 +177,7 @@ async def test_sin_cita_y_conflicto_de_peticion(client, auth_headers, db_session
 @pytest.mark.asyncio
 async def test_recordatorios_solo_con_consentimiento(client, auth_headers, db_session):
     db = db_session
-    fecha = date.today() + timedelta(days=5)
+    fecha = tiempo.hoy() + timedelta(days=5)
     con = await nuevo_paciente(db, "CITA-SINT-005", "ELSA", whatsapp="4490000001", consent=True)
     sin = await nuevo_paciente(db, "CITA-SINT-006", "FABI", whatsapp="4490000002", consent=False)
     for p in (con, sin):

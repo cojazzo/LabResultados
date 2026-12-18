@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import tiempo
 from app.config import get_settings
 from app.database import get_db
 from app.models import AgendaFranja, Cita, Paciente, PreRegistro
@@ -76,7 +77,7 @@ def _estudios() -> List[str]:
 async def _disponibilidad(db: AsyncSession) -> dict:
     s = get_settings()
     inhabiles = dias_inhabiles(s.PUBLICO_DIAS_INHABILES)
-    hoy = date.today()
+    hoy = tiempo.hoy()
     reglas = await cargar_reglas(db)
     primero = sumar_dias_habiles(hoy, reglas.dias_habiles_min, inhabiles)
     ultimo = hoy + timedelta(days=s.PUBLICO_DIAS_MAX)

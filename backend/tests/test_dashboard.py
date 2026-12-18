@@ -11,6 +11,7 @@ import pytest
 import pytest_asyncio
 from sqlalchemy import select
 
+from app.core import tiempo
 from app.models import Lote, Paciente, Prueba, Resultado
 
 PERIODO = {"desde": "2031-01-01", "hasta": "2031-12-31"}
@@ -159,7 +160,7 @@ async def test_top_pruebas_cuenta_personas(client, auth_headers, datos):
 async def persona_de_ayer(db_session):
     from datetime import timedelta
     db = db_session
-    ayer = date.today() - timedelta(days=1)
+    ayer = tiempo.hoy() - timedelta(days=1)
     if (await db.execute(select(Paciente).where(Paciente.identificacion == "DASH-AYER"))).scalar_one_or_none():
         return ayer
     pr = {c: await _prueba(db, c) for c in PRUEBAS}

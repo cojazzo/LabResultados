@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     LAB_NAME: str = "Laboratorio Clínico"
     LAB_ADDRESS: str = "Av. Gómez Morín S/N Col. la Estación C.P. 20180, Aguascalientes, Ags. Fideicomiso complejo Tres Centurias (a un costado del CHMH)"
     LAB_PHONE: str = "449 459 57 97"
+    # Zona horaria del laboratorio: define qué día es "hoy" (el servidor corre en UTC)
+    ZONA_HORARIA: str = "America/Mexico_City"
     LAB_EMAIL: str = "contacto@laboratorio.com"
 
     # Email (SMTP)

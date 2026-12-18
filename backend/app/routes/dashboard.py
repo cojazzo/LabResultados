@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func, and_, or_, cast, Date
+from app.core import tiempo
 from app.database import get_db
 from app.models import Resultado, Paciente, ReporteGenerado, Envio, Prueba, User
 from app.core.security import get_current_user
@@ -308,7 +309,7 @@ async def get_dashboard_recientes(
     Resultados del último día con tomas anterior a hoy (el "día anterior"), una fila por
     persona con sus valores renales juntos. Si no hay nada antes de hoy, usa el día más reciente.
     """
-    hoy = date.today()
+    hoy = tiempo.hoy()
     dia = (await db.execute(
         select(func.max(Resultado.fecha_toma)).where(Resultado.fecha_toma < hoy)
     )).scalar()
@@ -411,7 +412,7 @@ async def get_mapa_hexbin(
         # Edad en años
         edad = None
         if p.fecha_nacimiento:
-            hoy = date.today()
+            hoy = tiempo.hoy()
             edad = hoy.year - p.fecha_nacimiento.year - ((hoy.month, hoy.day) < (p.fecha_nacimiento.month, p.fecha_nacimiento.day))
             
         for r in p.resultados:
