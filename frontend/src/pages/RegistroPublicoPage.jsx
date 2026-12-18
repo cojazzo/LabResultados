@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { AlertTriangle, ArrowRight, CalendarDays, Check, ChevronLeft, Clock, Droplet, FlaskConical, Info, Loader2, MapPin, Navigation, Phone } from 'lucide-react'
+import { AlertTriangle, ArrowRight, CalendarDays, Check, ChevronLeft, Droplet, FlaskConical, Info, Loader2, MapPin, Navigation, Phone } from 'lucide-react'
 import { enviarRegistro, getDisponibilidadRegistro, getOpcionesRegistro } from '../api/client.js'
 
 // Autorregistro público (sin sesión), pensado para celular. Reemplaza al Google Form "2025 Formulario Tamizaje
@@ -16,7 +16,7 @@ const SUBTITULOS = [
   'Escríbelos como aparecen en tu acta de nacimiento.',
   'Tu domicilio actual, aunque no coincida con tu INE.',
   'Nos ayuda a interpretar mejor tus resultados.',
-  'El lugar de tu toma depende de la hora que elijas.',
+  'Elige el día y la hora que prefieras.',
   null,
 ]
 const MUNICIPIOS_AGS = ['Aguascalientes', 'Asientos', 'Calvillo', 'Cosío', 'El Llano', 'Jesús María', 'Pabellón de Arteaga',
@@ -387,11 +387,9 @@ export default function RegistroPublicoPage() {
 
   const diaElegido = disp.dias.find((d) => d.fecha === f.fecha)
   const sedes = opciones?.sedes || []
-  // Horas agrupadas por sede; sin sedes configuradas, por mañana/tarde.
-  const gruposHoras = !diaElegido ? [] : sedes.length
-    ? sedes.map((s) => [s.nombre, diaElegido.horarios.filter((h) => sedeDeHora(sedes, h)?.clave === s.clave)])
-    : [['Mañana', diaElegido.horarios.filter((h) => Number(h.slice(0, 2)) < 12)],
-       ['Tarde', diaElegido.horarios.filter((h) => Number(h.slice(0, 2)) >= 12)]]
+  const gruposHoras = !diaElegido ? [] : [
+    ['Mañana', diaElegido.horarios.filter((h) => Number(h.slice(0, 2)) < 12)],
+    ['Tarde', diaElegido.horarios.filter((h) => Number(h.slice(0, 2)) >= 12)]]
   const sedeElegida = sedeDeHora(sedes, f.hora)
   const estudios = opciones.estudios_detalle || opciones.estudios.map((nombre) => ({ nombre }))
   const ultimo = paso === PASOS.length
@@ -444,11 +442,26 @@ export default function RegistroPublicoPage() {
             <span className="relative self-start px-3 py-1.5 rounded-full bg-white/15 text-xs font-bold tracking-wider uppercase">Tamizaje renal</span>
             <h1 className="relative max-w-[220px] text-[30px] leading-[1.12] font-extrabold tracking-tight">Cuida tus riñones a tiempo</h1>
             <p className="relative max-w-[290px] text-[15px] leading-normal text-white/85">
-              Agenda tu toma de muestra en el INAER o en el laboratorio del Hospital Hidalgo. El registro te toma unos 5 minutos.
+              La enfermedad renal casi no da síntomas al principio. Una prueba sencilla puede detectarla a tiempo.
             </p>
-            <div className="relative flex flex-wrap gap-2">
-              <span className="flex items-center gap-1.5 px-3 py-[7px] rounded-full bg-white/10 text-[13px] font-semibold"><Clock className="w-[15px] h-[15px]" />5 minutos</span>
-              <span className="flex items-center gap-1.5 px-3 py-[7px] rounded-full bg-white/10 text-[13px] font-semibold"><MapPin className="w-[15px] h-[15px]" />INAER · Hospital Hidalgo</span>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <h2 className="text-[17px] font-extrabold">¿Por qué hacerte la prueba?</h2>
+            <div className="bg-white rounded-[22px] px-4 py-1.5">
+              {[
+                ['Puede avanzar en silencio', 'Cuando aparecen molestias, el riñón suele llevar tiempo dañado.'],
+                ['Hay factores de riesgo comunes', 'Diabetes, presión alta, sobrepeso o familiares con enfermedad renal.'],
+                ['A tiempo se puede frenar', 'Detectarla pronto permite cuidar tus riñones y evitar que empeore.'],
+              ].map(([t, d], i, a) => (
+                <div key={t} className={`flex items-start gap-3.5 py-3 ${i < a.length - 1 ? 'border-b border-[#E6ECF2]' : ''}`}>
+                  <span className="w-7 h-7 shrink-0 rounded-full text-white text-[13px] font-extrabold flex items-center justify-center" style={{ background: ACENTO }}>{i + 1}</span>
+                  <div className="min-w-0">
+                    <p className="text-[15px] font-bold">{t}</p>
+                    <p className="mt-0.5 text-[13px] leading-snug text-[#4A5B70]">{d}</p>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -462,7 +475,9 @@ export default function RegistroPublicoPage() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-[15px] font-bold">{e.nombre}</p>
-                    {e.muestra && <p className="mt-0.5 text-[13px] text-[#4A5B70]">{e.muestra === 'suero' ? 'Muestra de sangre' : 'Muestra de orina'}</p>}
+                    {e.descripcion
+                      ? <p className="mt-0.5 text-[13px] leading-snug text-[#4A5B70]">{e.descripcion}</p>
+                      : e.muestra && <p className="mt-0.5 text-[13px] text-[#4A5B70]">{e.muestra === 'suero' ? 'Muestra de sangre' : 'Muestra de orina'}</p>}
                   </div>
                 </div>
               ))}
@@ -488,16 +503,6 @@ export default function RegistroPublicoPage() {
                 <p className="text-[15px] font-bold">Para el día de tu cita</p>
                 {opciones.indicaciones.map((i) => <p key={i} className="text-sm leading-normal">{i}</p>)}
               </div>
-            </div>
-          )}
-
-          {sedes.length > 0 && (
-            <div className="flex flex-col gap-2.5">
-              <h2 className="text-[17px] font-extrabold">Dónde es tu cita</h2>
-              {sedes.map((s) => (
-                <TarjetaSede key={s.clave} sede={s}
-                  titulo={s.hasta && !s.desde ? `Citas antes de las ${s.hasta}` : `Citas desde las ${s.desde}`} />
-              ))}
             </div>
           )}
         </>
@@ -762,7 +767,7 @@ export default function RegistroPublicoPage() {
             <CalendarDays className="w-[22px] h-[22px] shrink-0" />
             <p className="text-sm font-semibold leading-snug">
               {f.fecha
-                ? `${fechaLarga(f.fecha)}${f.hora ? ` · ${f.hora} h${sedeElegida ? ` · ${sedeElegida.nombre}` : ''}` : diaElegido?.horarios.length ? ' · elige un horario' : ''}`
+                ? `${fechaLarga(f.fecha)}${f.hora ? ` · ${f.hora} h` : diaElegido?.horarios.length ? ' · elige un horario' : ''}`
                 : 'Elige un día para ver los horarios'}
             </p>
           </div>

@@ -22,9 +22,12 @@ from app.models import Cita, ExamenOrina, Muestra, MuestraEvento, Paciente, Prue
 
 # Estudios que se agendan y el contenedor que requiere cada uno.
 ESTUDIOS = {
-    "CRTS": {"nombre": "Creatinina sérica", "muestra": "suero"},
-    "ACR": {"nombre": "Relación albúmina/creatinina", "muestra": "orina"},
-    "EGO": {"nombre": "Examen general de orina", "muestra": "orina"},
+    "CRTS": {"nombre": "Creatinina sérica", "muestra": "suero",
+             "descripcion": "En una muestra de sangre; indica qué tan bien filtran tus riñones."},
+    "ACR": {"nombre": "Relación albúmina/creatinina", "muestra": "orina",
+            "descripcion": "En orina; busca albúmina, una de las primeras señales de daño en el riñón."},
+    "EGO": {"nombre": "Examen general de orina", "muestra": "orina",
+            "descripcion": "Revisa tu orina para detectar infecciones, sangre u otras alteraciones."},
 }
 
 # Contenedores. `pruebas` = códigos del catálogo cuyo resultado cierra la muestra; `ego` = también la cierra
