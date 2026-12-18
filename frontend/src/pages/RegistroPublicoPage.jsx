@@ -1,15 +1,32 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { AlertTriangle, CalendarCheck, Check, ChevronLeft, ChevronRight, FlaskConical, Loader2, Printer } from 'lucide-react'
+import { AlertTriangle, ArrowRight, CalendarDays, Check, ChevronLeft, Clock, Droplet, FlaskConical, Info, Loader2, MapPin, Phone } from 'lucide-react'
 import { enviarRegistro, getDisponibilidadRegistro, getOpcionesRegistro } from '../api/client.js'
 
 // Autorregistro público (sin sesión), pensado para celular. Reemplaza al Google Form "2025 Formulario Tamizaje
 // CHMH": mismas preguntas y opciones, pero la fecha de nacimiento, el sexo y la edad salen de la CURP, los números
 // se validan y la persona elige su cita. Al final recibe un folio con código de barras para recepción.
+// Diseño visual: "Agenda tu cita – LabResultados" (Claude Design).
 
 const CURP_RE = /^[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d$/
 const CURP_VALORES = '0123456789ABCDEFGHIJKLMNÑOPQRSTUVWXYZ'
-const PASOS = ['Tus datos', 'Domicilio', 'Salud', 'Tu cita', 'Confirmar']
+// Paso 0 es la bienvenida; los pasos 1 a 5 son el formulario.
+const PASOS = ['Tus datos', '¿Dónde vives?', 'Un poco de tu salud', 'Elige tu cita', 'Revisa y confirma']
+const SUBTITULOS = [
+  'Escríbelos como aparecen en tu acta de nacimiento.',
+  'Tu domicilio actual, aunque no coincida con tu INE.',
+  'Nos ayuda a interpretar mejor tus resultados.',
+  'Toma de muestra en el laboratorio del INAER.',
+  null,
+]
+const MUNICIPIOS_AGS = ['Aguascalientes', 'Asientos', 'Calvillo', 'Cosío', 'El Llano', 'Jesús María', 'Pabellón de Arteaga',
+  'Rincón de Romos', 'San Francisco de los Romo', 'San José de Gracia', 'Tepezalá']
+
+// Paleta del diseño
+const ACENTO = '#0F766E'
+const TINTE = '#E7F1F0'
+const TINTA = '#0B2545'
+const BORDE = '#D5DEE8'
 
 function leerCurp(valor) {
   const curp = (valor || '').toUpperCase().replace(/[^A-Z0-9]/g, '')
@@ -31,7 +48,7 @@ function leerCurp(valor) {
 const PARTICULAS = new Set(['DA', 'DAS', 'DE', 'DEL', 'DER', 'DI', 'DIE', 'DD', 'EL', 'LA', 'LOS', 'LAS', 'LE', 'LES', 'MAC', 'MC', 'VAN', 'VON', 'Y'])
 const NOMBRES_COMUNES = new Set(['MARIA', 'MA', 'MA.', 'M', 'M.', 'JOSE', 'J', 'J.'])
 const palabrasCurp = (t) => {
-  const limpio = (t || '').toUpperCase().replace(/Ñ/g, '\u0000').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const limpio = (t || '').toUpperCase().replace(/Ñ/g, '\u0000').normalize('NFD').replace(/[̀-ͯ]/g, '')
     .replace(/\u0000/g, 'Ñ').replace(/[^A-ZÑ. ]/g, ' ')
   const palabras = limpio.split(/\s+/).filter((p) => p.replace(/\./g, ''))
   const sin = palabras.filter((p) => !PARTICULAS.has(p))
@@ -58,9 +75,18 @@ function discrepanciasCurp(curp, nombre, apPat, apMat) {
   return fallas
 }
 
-const fechaLarga = (iso) => mayuscula(
-  new Date(`${iso}T00:00:00`).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }))
+const fecha = (iso) => new Date(`${iso}T00:00:00`)
 const mayuscula = (t) => t.charAt(0).toUpperCase() + t.slice(1)
+const fechaLarga = (iso) => mayuscula(fecha(iso).toLocaleDateString('es-MX', { weekday: 'long', day: 'numeric', month: 'long' }))
+const diaCorto = (iso) => fecha(iso).toLocaleDateString('es-MX', { weekday: 'short' }).replace('.', '').toUpperCase()
+const mesCorto = (iso) => fecha(iso).toLocaleDateString('es-MX', { month: 'short' }).replace('.', '')
+const mesAnio = (iso) => mayuscula(fecha(iso).toLocaleDateString('es-MX', { month: 'long', year: 'numeric' }).replace(' de ', ' '))
+const textoAgua = (o) => mayuscula(o.replace('rellanada', 'rellenada (garrafón)').replace(/\.$/, ''))
+  .replace('(ciel, bonafont, epura, etc)', '(Ciel, Bonafont, Epura…)')
+const telefonoBonito = (t) => {
+  const d = t.replace(/\D/g, '')
+  return d.length === 10 ? `${d.slice(0, 3)} ${d.slice(3, 6)} ${d.slice(6)}` : t
+}
 
 const VACIO = {
   nombre: '', apellido_paterno: '', apellido_materno: '', curp: '', telefono: '', email: '',
@@ -71,35 +97,68 @@ const VACIO = {
   curp_confirmada: false, sitio_web: '',
 }
 
-const entrada = 'w-full px-4 py-3 text-base bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-teal-500/30 focus:border-teal-600'
+const entrada = 'w-full h-[52px] px-4 rounded-[14px] border-[1.5px] border-[#D5DEE8] bg-white text-base font-medium text-[#0B2545] placeholder:text-[#8A99AB] focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]'
+const tarjeta = 'bg-white rounded-[22px] p-4'
 
-function Campo({ label, ayuda, error, children }) {
+function Campo({ label, opcional, error, children }) {
   return (
-    <div>
-      <label className="block text-sm font-semibold text-slate-700 mb-1.5">{label}</label>
+    <label className="flex flex-col gap-1.5 text-sm font-semibold">
+      <span className="flex items-center justify-between gap-1 whitespace-nowrap">
+        {label}
+        {opcional && <span className="text-[11px] font-bold text-[#4A5B70] bg-[#EEF3F8] px-1.5 py-0.5 rounded-full">Opcional</span>}
+      </span>
       {children}
-      {ayuda && !error && <p className="text-xs text-slate-500 mt-1">{ayuda}</p>}
-      {error && <p className="text-sm text-red-600 mt-1">{error}</p>}
+      {error && <span className="text-[13px] font-semibold text-[#B42318]">{error}</span>}
+    </label>
+  )
+}
+
+const Error = ({ children }) => (children ? <p className="text-[13px] font-semibold text-[#B42318]">{children}</p> : null)
+
+function Segmentado({ opciones, valor, onElegir }) {
+  return (
+    <div className="grid gap-1 p-1 rounded-[14px] bg-[#EEF3F8]" style={{ gridTemplateColumns: `repeat(${opciones.length}, minmax(0, 1fr))` }}>
+      {opciones.map((o) => (
+        <button key={o} type="button" aria-pressed={valor === o} onClick={() => onElegir(o)}
+          className={`h-[42px] rounded-[11px] text-[15px] font-bold transition ${valor === o ? 'bg-white shadow-[0_1px_4px_rgba(11,37,69,0.15)]' : ''}`}>
+          {o}
+        </button>
+      ))}
     </div>
   )
 }
 
-function Opcion({ tipo = 'radio', marcada, onClick, children }) {
+function Chip({ activo, onClick, children, className = '' }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl border text-left text-base transition ${
-        marcada ? 'border-teal-600 bg-teal-50 text-teal-900' : 'border-slate-300 bg-white text-slate-700'
-      }`}
-    >
-      <span className={`flex items-center justify-center w-5 h-5 shrink-0 border-2 ${tipo === 'radio' ? 'rounded-full' : 'rounded-md'} ${
-        marcada ? 'border-teal-600 bg-teal-600 text-white' : 'border-slate-300'
-      }`}>
-        {marcada && <Check className="w-3.5 h-3.5" />}
-      </span>
+    <button type="button" aria-pressed={activo} onClick={onClick}
+      className={`border-[1.5px] transition ${className}`}
+      style={{ background: activo ? ACENTO : '#FFFFFF', color: activo ? '#FFFFFF' : TINTA, borderColor: activo ? ACENTO : BORDE }}>
       {children}
     </button>
+  )
+}
+
+function Interruptor({ activo, onClick, children, linea = true }) {
+  return (
+    <button type="button" role="switch" aria-checked={activo} onClick={onClick}
+      className={`w-full flex items-center gap-3.5 py-3.5 text-left ${linea ? 'border-b border-[#E6ECF2]' : ''}`}>
+      <span className="flex-1 text-sm font-semibold leading-snug">{children}</span>
+      <span className="w-12 h-7 shrink-0 rounded-full p-[3px] flex transition-colors"
+        style={{ background: activo ? ACENTO : '#C3CDD8', justifyContent: activo ? 'flex-end' : 'flex-start' }}>
+        <span className="w-[22px] h-[22px] rounded-full bg-white shadow-[0_1px_3px_rgba(11,37,69,0.3)]" />
+      </span>
+    </button>
+  )
+}
+
+function Rinones({ size = 24, relleno = false }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" strokeWidth="1.8" strokeLinejoin="round">
+      <path d="M9 3C5.6 3 3.5 6.3 3.5 10.6S5.4 21 9.2 21c2.4 0 3-2.1 2.3-4-.6-1.6-.5-3 .3-4.2.9-1.3.9-3.1-.2-4.3C10.7 7.4 11.8 3 9 3z"
+        stroke={relleno ? 'none' : '#FFFFFF'} fill={relleno ? '#FFFFFF' : 'none'} fillOpacity="0.92" />
+      <path d="M15 3c3.4 0 5.5 3.3 5.5 7.6S18.6 21 14.8 21c-2.4 0-3-2.1-2.3-4 .6-1.6.5-3-.3-4.2-.9-1.3-.9-3.1.2-4.3C13.3 7.4 12.2 3 15 3z"
+        stroke={relleno ? 'none' : '#7FB8B2'} fill={relleno ? '#F7B5A6' : 'none'} />
+    </svg>
   )
 }
 
@@ -115,12 +174,13 @@ export default function RegistroPublicoPage() {
   const [errorEnvio, setErrorEnvio] = useState('')
   const [comprobante, setComprobante] = useState(null)
   const [fallaCarga, setFallaCarga] = useState(false)
+  const horariosRef = useRef(null)
 
   const cargarDisponibilidad = () =>
     getDisponibilidadRegistro().then((r) => setDisp(r.data)).catch(() => setFallaCarga(true))
 
   useEffect(() => {
-    document.title = 'Registro para estudios de laboratorio'
+    document.title = 'Agenda tu cita – Laboratorio de función renal'
     getOpcionesRegistro().then((r) => setOpciones(r.data)).catch(() => setFallaCarga(true))
     cargarDisponibilidad()
   }, [])
@@ -138,7 +198,7 @@ export default function RegistroPublicoPage() {
     setF((x) => ({ ...x, [campo]: valor }))
     setErrores((e) => ({ ...e, [campo]: undefined }))
   }
-  const alternarPadecimiento = (p) =>
+  const alternarPadecimiento = (p) => {
     setF((x) => {
       const ninguno = opciones.ningun_padecimiento
       let lista = x.padecimientos.includes(p) ? x.padecimientos.filter((y) => y !== p) : [...x.padecimientos, p]
@@ -146,7 +206,10 @@ export default function RegistroPublicoPage() {
       else if (p !== ninguno) lista = lista.filter((y) => y !== ninguno)
       return { ...x, padecimientos: lista }
     })
+    setErrores((e) => ({ ...e, padecimientos: undefined }))
+  }
 
+  // n = paso del formulario (0 a 4), sin contar la bienvenida
   const validar = (n) => {
     const e = {}
     const requerido = (campo, msg = 'Este dato es obligatorio') => { if (!String(f[campo]).trim()) e[campo] = msg }
@@ -167,8 +230,8 @@ export default function RegistroPublicoPage() {
     if (n === 2) {
       const peso = Number(f.peso)
       const est = Number(f.estatura)
-      if (!(peso >= 2 && peso <= 300)) e.peso = 'Escribe tu peso en kilos, por ejemplo 70'
-      if (!(est >= 50 && est <= 230)) e.estatura = 'Escribe tu estatura en centímetros, por ejemplo 165'
+      if (!(peso >= 2 && peso <= 300)) e.peso = 'En kilos, por ejemplo 70'
+      if (!(est >= 50 && est <= 230)) e.estatura = 'En centímetros, por ejemplo 165'
       if (!f.derechohabiencia || (f.derechohabiencia === 'Otro' && !f.derechohabiencia_otro.trim())) e.derechohabiencia = 'Elige una opción'
       if (!f.toma_suplemento || (f.toma_suplemento === 'Sí' && !f.suplemento.trim())) e.suplemento = 'Indica si tomas algún suplemento y cuál'
       if (!f.tipo_agua) e.tipo_agua = 'Elige una opción'
@@ -179,12 +242,12 @@ export default function RegistroPublicoPage() {
       if (!f.fecha) e.fecha = 'Elige el día de tu cita'
       else if (disp?.con_horario && !f.hora) e.fecha = 'Elige el horario'
     }
-    if (n === 4 && !f.acepta_aviso) e.acepta_aviso = 'Para registrarte debes aceptar el aviso de privacidad'
+    if (n === 4 && !f.acepta_aviso) e.acepta_aviso = 'Para confirmar tu cita, acepta el aviso de privacidad.'
     setErrores(e)
     return Object.keys(e).length === 0
   }
 
-  const siguiente = () => { if (validar(paso)) setPaso((p) => p + 1) }
+  const siguiente = () => { if (paso === 0 || validar(paso - 1)) setPaso((p) => p + 1) }
 
   const enviar = async () => {
     if (!validar(4)) return
@@ -213,7 +276,7 @@ export default function RegistroPublicoPage() {
         cargarDisponibilidad()
         if (/día|horario/.test(d || '')) {
           setF((x) => ({ ...x, fecha: '', hora: '' }))
-          setPaso(3)
+          setPaso(4)
         }
       }
     } finally {
@@ -225,42 +288,52 @@ export default function RegistroPublicoPage() {
   if (comprobante) {
     const c = comprobante
     return (
-      <Pantalla>
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-6 space-y-5 print:shadow-none print:border-0">
-          <div className="text-center space-y-2">
-            <div className="mx-auto w-14 h-14 rounded-full bg-emerald-100 flex items-center justify-center">
-              <CalendarCheck className="w-7 h-7 text-emerald-700" />
-            </div>
-            <h1 className="text-2xl font-bold text-slate-800">¡Listo, {c.nombre.split(' ')[0]}!</h1>
-            <p className="text-slate-600">Tu cita quedó registrada.</p>
+      <Pantalla pie={<BotonPrincipal onClick={() => window.print()}>Guardar o imprimir</BotonPrincipal>}>
+        <div className="flex flex-col items-center gap-2 pt-1 text-center">
+          <div className="w-[72px] h-[72px] rounded-full bg-[#1E9E61] text-white flex items-center justify-center shadow-[0_0_0_10px_#D7F0E3] print:shadow-none">
+            <Check className="w-9 h-9" strokeWidth={3} />
           </div>
-          <div className="rounded-2xl bg-teal-50 border border-teal-100 p-4 text-center">
-            <p className="text-lg font-bold text-teal-900">{fechaLarga(c.fecha)}</p>
-            {c.hora && <p className="text-3xl font-extrabold text-teal-800">{c.hora} h</p>}
-          </div>
-          <div className="text-center space-y-1">
-            <p className="text-sm text-slate-500">Muestra este folio en recepción</p>
-            <div className="flex justify-center [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: c.codigo_barras_svg }} />
-            <p className="text-3xl font-mono font-bold tracking-[0.2em] text-slate-800">{c.folio}</p>
-          </div>
-          {c.indicaciones.length > 0 && (
-            <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
-              <p className="font-semibold text-amber-900 mb-1">Para tu cita</p>
-              <ul className="list-disc pl-5 text-amber-900 space-y-1">
-                {c.indicaciones.map((i) => <li key={i}>{i}</li>)}
-              </ul>
-            </div>
-          )}
-          <div className="text-sm text-slate-600 space-y-1">
-            <p><span className="font-semibold">Estudios:</span> {c.estudios.join(', ')}</p>
-            <p><span className="font-semibold">Lugar:</span> {c.laboratorio.direccion}</p>
-            <p><span className="font-semibold">Teléfono:</span> {c.laboratorio.telefono}</p>
-          </div>
-          <p className="text-xs text-slate-500 text-center">Toma una captura de pantalla de esta página o imprímela.</p>
-          <button onClick={() => window.print()} className="w-full py-3 rounded-xl border border-slate-300 text-slate-700 font-semibold flex items-center justify-center gap-2 print:hidden">
-            <Printer className="w-5 h-5" /> Imprimir o guardar
-          </button>
+          <h1 className="mt-2.5 text-[26px] font-extrabold tracking-tight">¡Listo, {c.nombre.split(' ')[0]}!</h1>
+          <p className="text-[15px] leading-normal text-[#4A5B70]">
+            Tu cita quedó registrada.
+          </p>
         </div>
+
+        <div className="bg-white rounded-3xl overflow-hidden shadow-[0_8px_24px_rgba(11,37,69,0.08)] print:shadow-none print:border print:border-slate-300">
+          <div className="p-[18px] bg-[#0B2545] text-white flex items-center justify-between gap-3 print:bg-white print:text-[#0B2545]">
+            <div>
+              <p className="text-xs font-bold tracking-wider uppercase text-white/70 print:text-slate-500">Tu cita</p>
+              <p className="mt-1 text-base font-bold">{fechaLarga(c.fecha)}</p>
+            </div>
+            {c.hora && <p className="text-[34px] font-extrabold tracking-tight">{c.hora}</p>}
+          </div>
+          <div className="relative mx-[18px] border-t-2 border-dashed border-[#D5DEE8]">
+            <span className="absolute -left-[30px] -top-[11px] w-5 h-5 rounded-full bg-[#EEF3F8] print:hidden" />
+            <span className="absolute -right-[30px] -top-[11px] w-5 h-5 rounded-full bg-[#EEF3F8] print:hidden" />
+          </div>
+          <div className="px-[18px] pt-4 pb-[18px] flex flex-col items-center gap-2">
+            <p className="text-[13px] font-semibold text-[#4A5B70]">Muestra este folio en recepción</p>
+            <div className="flex justify-center [&_svg]:max-w-full" dangerouslySetInnerHTML={{ __html: c.codigo_barras_svg }} />
+            <p className="font-['JetBrains_Mono',monospace] text-2xl font-bold tracking-[0.2em]">{c.folio}</p>
+          </div>
+        </div>
+
+        {c.indicaciones.length > 0 && (
+          <div className="bg-[#FFF4E5] border border-[#F3D3A1] rounded-[20px] px-4 py-3.5 text-[#6B4100]">
+            <p className="mb-1.5 text-[15px] font-bold">Para tu cita</p>
+            {c.indicaciones.map((i) => <p key={i} className="text-sm leading-normal">• {i}</p>)}
+          </div>
+        )}
+
+        <div className="bg-white rounded-[20px] px-4 py-3.5 flex flex-col gap-3 text-sm leading-snug">
+          <p className="text-[#4A5B70]"><span className="font-semibold text-[#0B2545]">Estudios:</span> {c.estudios.join(', ')}</p>
+          <div className="flex gap-2.5"><MapPin className="w-[18px] h-[18px] shrink-0 mt-px" style={{ color: ACENTO }} /><span>{c.laboratorio.direccion}</span></div>
+          <div className="flex gap-2.5 items-center">
+            <Phone className="w-[18px] h-[18px] shrink-0" style={{ color: ACENTO }} />
+            <a href={`tel:${c.laboratorio.telefono.replace(/\D/g, '')}`} className="font-bold" style={{ color: ACENTO }}>{c.laboratorio.telefono}</a>
+          </div>
+        </div>
+        <p className="text-xs text-[#4A5B70] text-center print:hidden">Toma una captura de pantalla de esta página o imprímela.</p>
       </Pantalla>
     )
   }
@@ -268,280 +341,489 @@ export default function RegistroPublicoPage() {
   if (fallaCarga) {
     return (
       <Pantalla>
-        <div className="bg-white rounded-3xl border border-slate-200 p-6 text-center space-y-3">
+        <div className={`${tarjeta} text-center space-y-3 py-6`}>
           <AlertTriangle className="w-8 h-8 text-amber-500 mx-auto" />
-          <p className="text-slate-700">No pudimos cargar el formulario. Revisa tu conexión y vuelve a intentar.</p>
-          <button onClick={() => window.location.reload()} className="px-5 py-3 rounded-xl bg-teal-700 text-white font-semibold">Reintentar</button>
+          <p>No pudimos cargar el formulario. Revisa tu conexión y vuelve a intentar.</p>
+          <button onClick={() => window.location.reload()} className="px-5 h-12 rounded-2xl text-white font-bold" style={{ background: ACENTO }}>Reintentar</button>
         </div>
       </Pantalla>
     )
   }
 
   if (!opciones || !disp) {
-    return <Pantalla><div className="flex justify-center py-20"><Loader2 className="w-8 h-8 text-teal-600 animate-spin" /></div></Pantalla>
+    return <Pantalla><div className="flex justify-center py-20"><Loader2 className="w-8 h-8 animate-spin" style={{ color: ACENTO }} /></div></Pantalla>
   }
 
   const diaElegido = disp.dias.find((d) => d.fecha === f.fecha)
+  const horasManana = diaElegido ? diaElegido.horarios.filter((h) => Number(h.slice(0, 2)) < 12) : []
+  const horasTarde = diaElegido ? diaElegido.horarios.filter((h) => Number(h.slice(0, 2)) >= 12) : []
+  const estudios = opciones.estudios_detalle || opciones.estudios.map((nombre) => ({ nombre }))
+  const ultimo = paso === PASOS.length
+
+  const pie = (
+    <>
+      {paso > 0 && (
+        <button type="button" onClick={() => setPaso((p) => p - 1)}
+          className="h-14 px-5 rounded-2xl border-[1.5px] border-[#D5DEE8] bg-white text-base font-bold">
+          Atrás
+        </button>
+      )}
+      {ultimo ? (
+        <BotonPrincipal onClick={enviar} deshabilitado={enviando} gris={!f.acepta_aviso}>
+          {enviando && <Loader2 className="w-5 h-5 animate-spin" />}
+          Confirmar mi cita
+        </BotonPrincipal>
+      ) : (
+        <BotonPrincipal onClick={siguiente}>{paso === 0 ? 'Agendar mi cita' : 'Continuar'}</BotonPrincipal>
+      )}
+    </>
+  )
+
+  const anillo = paso > 0 && (
+    <div className="relative w-11 h-11 shrink-0">
+      <svg aria-hidden="true" width="44" height="44" viewBox="0 0 44 44" className="-rotate-90">
+        <circle cx="22" cy="22" r="18" fill="none" stroke={BORDE} strokeWidth="4" />
+        <circle cx="22" cy="22" r="18" fill="none" stroke={ACENTO} strokeWidth="4" strokeLinecap="round"
+          strokeDasharray={`${((paso / PASOS.length) * 113.1).toFixed(1)} 113.1`} />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-xs font-extrabold">{paso}/{PASOS.length}</span>
+    </div>
+  )
 
   return (
-    <Pantalla>
-      <div className="space-y-2">
-        <p className="text-sm text-slate-500">Paso {paso + 1} de {PASOS.length}</p>
-        <div className="flex gap-1.5">
-          {PASOS.map((p, i) => <div key={p} className={`h-1.5 flex-1 rounded-full ${i <= paso ? 'bg-teal-600' : 'bg-slate-200'}`} />)}
-        </div>
-        <h1 className="text-2xl font-bold text-slate-800">{PASOS[paso]}</h1>
-      </div>
+    <Pantalla atras={paso > 0 ? () => setPaso((p) => p - 1) : null} extra={anillo} progreso={paso > 0 ? paso : null} pie={pie}>
+      {/* Campo trampa para bots: invisible para personas */}
+      <input
+        type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.sitio_web}
+        onChange={(e) => cambiar('sitio_web', e.target.value)}
+        className="absolute -left-[9999px] w-px h-px opacity-0" name="sitio_web"
+      />
 
-      <div className="bg-white rounded-3xl shadow-sm border border-slate-200 p-5 space-y-5">
-        {/* Campo trampa para bots: invisible para personas */}
-        <input
-          type="text" tabIndex={-1} autoComplete="off" aria-hidden="true" value={f.sitio_web}
-          onChange={(e) => cambiar('sitio_web', e.target.value)}
-          className="absolute -left-[9999px] w-px h-px opacity-0" name="sitio_web"
-        />
-
-        {paso === 0 && (
-          <>
-            <p className="text-slate-600">
-              Para tus estudios de función renal necesitamos algunos datos. Te toma unos 5 minutos.
+      {paso === 0 && (
+        <>
+          <div className="relative overflow-hidden rounded-[28px] bg-[#0B2545] text-white px-[22px] pt-6 pb-[22px] flex flex-col gap-3.5">
+            <div aria-hidden="true" className="absolute -right-14 -top-14 w-[190px] h-[190px] rounded-full opacity-45" style={{ background: ACENTO }} />
+            <div aria-hidden="true" className="absolute right-[26px] -bottom-[30px] w-20 h-20 rounded-full bg-[#E8664F] opacity-90" />
+            <div className="absolute right-3.5 top-[18px]"><Rinones size={92} relleno /></div>
+            <span className="relative self-start px-3 py-1.5 rounded-full bg-white/15 text-xs font-bold tracking-wider uppercase">Tamizaje renal</span>
+            <h1 className="relative max-w-[220px] text-[30px] leading-[1.12] font-extrabold tracking-tight">Cuida tus riñones a tiempo</h1>
+            <p className="relative max-w-[290px] text-[15px] leading-normal text-white/85">
+              Agenda tu toma de muestra en el laboratorio del INAER. El registro te toma unos 5 minutos.
             </p>
-            <Campo label="Nombre(s)" error={errores.nombre}>
-              <input className={entrada} value={f.nombre} onChange={(e) => cambiar('nombre', e.target.value)} autoComplete="given-name" />
-            </Campo>
+            <div className="relative flex flex-wrap gap-2">
+              <span className="flex items-center gap-1.5 px-3 py-[7px] rounded-full bg-white/10 text-[13px] font-semibold"><Clock className="w-[15px] h-[15px]" />5 minutos</span>
+              <span className="flex items-center gap-1.5 px-3 py-[7px] rounded-full bg-white/10 text-[13px] font-semibold"><MapPin className="w-[15px] h-[15px]" />Junto al Hospital Hidalgo</span>
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <h2 className="text-[17px] font-extrabold">Qué incluye tu estudio</h2>
+            <div className="bg-white rounded-[22px] px-4 py-1.5">
+              {estudios.map((e, i) => (
+                <div key={e.nombre} className={`flex items-center gap-3.5 py-3 ${i < estudios.length - 1 ? 'border-b border-[#E6ECF2]' : ''}`}>
+                  <div className="w-[42px] h-[42px] shrink-0 rounded-[13px] flex items-center justify-center" style={{ background: TINTE, color: ACENTO }}>
+                    <FlaskConical className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[15px] font-bold">{e.nombre}</p>
+                    {e.muestra && <p className="mt-0.5 text-[13px] text-[#4A5B70]">{e.muestra === 'suero' ? 'Muestra de sangre' : 'Muestra de orina'}</p>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-2.5">
+            <h2 className="text-[17px] font-extrabold">Así de fácil</h2>
+            <div className="grid grid-cols-3 gap-2">
+              {['Registra tus datos', 'Elige día y hora', 'Presenta tu folio'].map((t, i) => (
+                <div key={t} className="bg-white rounded-[18px] px-3 py-3.5 flex flex-col gap-2">
+                  <span className="w-7 h-7 rounded-full bg-[#0B2545] text-white text-[13px] font-extrabold flex items-center justify-center">{i + 1}</span>
+                  <p className="text-[13px] font-bold leading-tight">{t}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {opciones.indicaciones.length > 0 && (
+            <div className="bg-[#FFF4E5] border border-[#F3D3A1] rounded-[22px] px-[18px] py-4 flex gap-3 text-[#6B4100]">
+              <Info className="w-[22px] h-[22px] shrink-0 mt-px" />
+              <div className="flex flex-col gap-1">
+                <p className="text-[15px] font-bold">Para el día de tu cita</p>
+                {opciones.indicaciones.map((i) => <p key={i} className="text-sm leading-normal">{i}</p>)}
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {paso > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <span className="text-[13px] font-bold" style={{ color: ACENTO }}>Paso {paso} de {PASOS.length}</span>
+          <h1 className="text-[26px] font-extrabold tracking-tight">{PASOS[paso - 1]}</h1>
+          {SUBTITULOS[paso - 1] && <p className="text-[15px] leading-normal text-[#4A5B70]">{SUBTITULOS[paso - 1]}</p>}
+        </div>
+      )}
+
+      {paso === 1 && (
+        <div className="bg-white rounded-[22px] p-[18px] flex flex-col gap-4">
+          <Campo label="Nombre(s)" error={errores.nombre}>
+            <input className={entrada} value={f.nombre} onChange={(e) => cambiar('nombre', e.target.value)} autoComplete="given-name" />
+          </Campo>
+          <div className="grid grid-cols-2 gap-3 items-start">
             <Campo label="Apellido paterno" error={errores.apellido_paterno}>
               <input className={entrada} value={f.apellido_paterno} onChange={(e) => cambiar('apellido_paterno', e.target.value)} autoComplete="family-name" />
             </Campo>
-            <Campo label="Apellido materno" ayuda="Si no tienes, déjalo vacío">
+            <Campo label="Ap. materno" opcional>
               <input className={entrada} value={f.apellido_materno} onChange={(e) => cambiar('apellido_materno', e.target.value)} />
             </Campo>
-            <Campo label="CURP" error={errores.curp} ayuda={!curp ? 'Con tu CURP obtenemos tu fecha de nacimiento y sexo' : null}>
+          </div>
+          <div className="flex flex-col gap-2">
+            <Campo label="CURP" error={errores.curp}>
               <input
-                className={`${entrada} font-mono uppercase tracking-wider`} maxLength={18} value={f.curp}
+                className={`${entrada} font-['JetBrains_Mono',monospace] uppercase tracking-[0.08em]`} maxLength={18} value={f.curp}
+                placeholder="18 caracteres"
+                style={curp ? { borderColor: '#1E9E61' } : f.curp.length === 18 ? { borderColor: '#B42318' } : undefined}
                 onChange={(e) => cambiar('curp', e.target.value.toUpperCase().replace(/[^A-Z0-9Ñ]/g, ''))}
                 autoCapitalize="characters" autoCorrect="off" spellCheck="false"
               />
-              {curp && fallasCurp.length > 0 && (
-                <div className="mt-2 p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2">
-                  <p className="text-sm text-amber-900">
-                    Esta CURP no corresponde a tu {fallasCurp.join(' ni a tu ')} como lo escribiste. Revisa que sea la
-                    tuya y que tu nombre esté escrito como en tu acta de nacimiento.
-                  </p>
-                  <Opcion tipo="checkbox" marcada={f.curp_confirmada} onClick={() => cambiar('curp_confirmada', !f.curp_confirmada)}>
-                    Ya lo revisé: la CURP es mía y está bien escrita
-                  </Opcion>
-                </div>
-              )}
-              {curp && (
-                <p className="mt-2 text-sm text-emerald-700 flex items-center gap-1.5">
-                  <Check className="w-4 h-4" />
-                  {curp.sexo}, nacimiento {curp.nacimiento.toLocaleDateString('es-MX')} ({curp.edad} años)
+            </Campo>
+            {curp && (
+              <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-[#E7F6EE] text-[#11633A] text-[13px] font-semibold">
+                <Check className="w-[18px] h-[18px] shrink-0" strokeWidth={2.4} />
+                {curp.sexo} · nació el {curp.nacimiento.toLocaleDateString('es-MX', { day: '2-digit', month: '2-digit', year: 'numeric' })} · {curp.edad} años
+              </div>
+            )}
+            {!curp && f.curp.length === 18 && !errores.curp && (
+              <p className="text-[13px] font-semibold text-[#B42318]">Revisa tu CURP: no coincide con el formato oficial.</p>
+            )}
+            {curp && fallasCurp.length > 0 && (
+              <div className="p-3 rounded-xl bg-[#FFF4E5] border border-[#F3D3A1] text-[#6B4100] space-y-2.5">
+                <p className="text-[13px] leading-snug">
+                  Esta CURP no corresponde a tu {fallasCurp.join(' ni a tu ')} como lo escribiste. Revisa que sea la
+                  tuya y que tu nombre esté escrito como en tu acta de nacimiento.
                 </p>
-              )}
-            </Campo>
-            <Campo label="Teléfono celular" error={errores.telefono} ayuda="10 dígitos">
-              <input className={entrada} type="tel" inputMode="numeric" value={f.telefono} onChange={(e) => cambiar('telefono', e.target.value)} autoComplete="tel-national" />
-            </Campo>
-            <Campo label="Correo electrónico (opcional)" error={errores.email}>
-              <input className={entrada} type="email" value={f.email} onChange={(e) => cambiar('email', e.target.value)} autoComplete="email" />
-            </Campo>
-          </>
-        )}
+                <button type="button" aria-pressed={f.curp_confirmada} onClick={() => cambiar('curp_confirmada', !f.curp_confirmada)}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl bg-white border-[1.5px] text-left text-sm font-semibold text-[#0B2545]"
+                  style={{ borderColor: f.curp_confirmada ? ACENTO : BORDE }}>
+                  <span className="w-5 h-5 shrink-0 rounded-md border-2 flex items-center justify-center text-white"
+                    style={{ borderColor: f.curp_confirmada ? ACENTO : BORDE, background: f.curp_confirmada ? ACENTO : '#FFFFFF' }}>
+                    {f.curp_confirmada && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+                  </span>
+                  Ya lo revisé: la CURP es mía y está bien escrita
+                </button>
+              </div>
+            )}
+            {!curp && f.curp.length < 18 && (
+              <p className="text-[13px] leading-snug text-[#4A5B70]">
+                Con tu CURP obtenemos tu fecha de nacimiento y sexo.{' '}
+                <a href="https://www.gob.mx/curp/" target="_blank" rel="noreferrer" className="font-bold underline" style={{ color: ACENTO }}>Consultar mi CURP</a>
+              </p>
+            )}
+          </div>
+          <Campo label="Teléfono celular" error={errores.telefono}>
+            <span className="flex h-[52px] rounded-[14px] border-[1.5px] border-[#D5DEE8] bg-white overflow-hidden focus-within:ring-2 focus-within:ring-[#0F766E]/25 focus-within:border-[#0F766E]">
+              <span className="flex items-center px-3 bg-[#F4F7FA] border-r-[1.5px] border-[#D5DEE8] text-[15px] font-bold text-[#4A5B70]">+52</span>
+              <input type="tel" inputMode="numeric" placeholder="10 dígitos" value={f.telefono} onChange={(e) => cambiar('telefono', e.target.value)}
+                autoComplete="tel-national" className="flex-1 min-w-0 px-3.5 text-base font-medium bg-transparent placeholder:text-[#8A99AB] focus:outline-none" />
+            </span>
+          </Campo>
+          <Campo label="Correo electrónico" opcional error={errores.email}>
+            <input className={entrada} type="email" placeholder="tu@correo.com" value={f.email} onChange={(e) => cambiar('email', e.target.value)} autoComplete="email" />
+          </Campo>
+        </div>
+      )}
 
-        {paso === 1 && (
-          <>
-            <Campo label="Calle, número y colonia" error={errores.domicilio}>
-              <textarea className={entrada} rows={2} value={f.domicilio} onChange={(e) => cambiar('domicilio', e.target.value)} autoComplete="street-address" />
-            </Campo>
-            <Campo label="Código postal" error={errores.codigo_postal}>
-              <input className={entrada} inputMode="numeric" maxLength={5} value={f.codigo_postal} onChange={(e) => cambiar('codigo_postal', e.target.value.replace(/\D/g, ''))} autoComplete="postal-code" />
-            </Campo>
-            <Campo label="Estado donde vives" error={errores.estado_residencia}>
-              <select className={entrada} value={f.estado_residencia} onChange={(e) => cambiar('estado_residencia', e.target.value)}>
-                {opciones.estados.map((e) => <option key={e}>{e}</option>)}
+      {paso === 2 && (
+        <div className="bg-white rounded-[22px] p-[18px] flex flex-col gap-4">
+          <Campo label="Calle, número y colonia" error={errores.domicilio}>
+            <textarea className={`${entrada} h-auto py-3.5 leading-snug resize-none`} rows={3}
+              value={f.domicilio} onChange={(e) => cambiar('domicilio', e.target.value)} autoComplete="street-address" />
+          </Campo>
+          <Campo label="Código postal" error={errores.codigo_postal}>
+            <input className={`${entrada} !w-[140px] font-['JetBrains_Mono',monospace] tracking-[0.1em]`}
+              inputMode="numeric" maxLength={5} placeholder="20000" value={f.codigo_postal}
+              onChange={(e) => cambiar('codigo_postal', e.target.value.replace(/\D/g, ''))} autoComplete="postal-code" />
+          </Campo>
+          <Campo label="Estado donde vives" error={errores.estado_residencia}>
+            <select className={`${entrada} px-3.5`} value={f.estado_residencia}
+              onChange={(e) => { cambiar('estado_residencia', e.target.value); cambiar('municipio_residencia', '') }}>
+              {opciones.estados.map((e) => <option key={e}>{e}</option>)}
+            </select>
+          </Campo>
+          <Campo label="Municipio" error={errores.municipio_residencia}>
+            {f.estado_residencia === 'Aguascalientes' ? (
+              <select className={`${entrada} px-3.5`} value={f.municipio_residencia} onChange={(e) => cambiar('municipio_residencia', e.target.value)}>
+                <option value="">Elige tu municipio</option>
+                {MUNICIPIOS_AGS.map((m) => <option key={m}>{m}</option>)}
               </select>
-            </Campo>
-            <Campo label="Municipio" error={errores.municipio_residencia}>
-              <input className={entrada} value={f.municipio_residencia} onChange={(e) => cambiar('municipio_residencia', e.target.value)} />
-            </Campo>
-          </>
-        )}
-
-        {paso === 2 && (
-          <>
-            <div className="grid grid-cols-2 gap-3">
-              <Campo label="Peso (kg)" error={errores.peso}>
-                <input className={entrada} inputMode="decimal" value={f.peso} onChange={(e) => cambiar('peso', e.target.value.replace(',', '.'))} placeholder="70" />
-              </Campo>
-              <Campo label="Estatura (cm)" error={errores.estatura}>
-                <input className={entrada} inputMode="numeric" value={f.estatura} onChange={(e) => cambiar('estatura', e.target.value)} placeholder="165" />
-              </Campo>
-            </div>
-            <Campo label="Servicio médico (derechohabiencia)" error={errores.derechohabiencia}>
-              <div className="space-y-2">
-                {[...opciones.derechohabiencia, 'Otro'].map((o) => (
-                  <Opcion key={o} marcada={f.derechohabiencia === o} onClick={() => cambiar('derechohabiencia', o)}>{o}</Opcion>
-                ))}
-                {f.derechohabiencia === 'Otro' && (
-                  <input className={entrada} placeholder="¿Cuál?" value={f.derechohabiencia_otro} onChange={(e) => cambiar('derechohabiencia_otro', e.target.value)} />
-                )}
-              </div>
-            </Campo>
-            <Campo label="¿Tomas algún suplemento? (creatina, proteína, etc.)" error={errores.suplemento}>
-              <div className="grid grid-cols-2 gap-2">
-                {['No', 'Sí'].map((o) => <Opcion key={o} marcada={f.toma_suplemento === o} onClick={() => cambiar('toma_suplemento', o)}>{o}</Opcion>)}
-              </div>
-              {f.toma_suplemento === 'Sí' && (
-                <input className={`${entrada} mt-2`} placeholder="¿Cuál?" value={f.suplemento} onChange={(e) => cambiar('suplemento', e.target.value)} />
-              )}
-            </Campo>
-            <Campo label="¿Qué tipo de agua tomas?" error={errores.tipo_agua}>
-              <div className="space-y-2">
-                {opciones.tipos_agua.map((o) => (
-                  <Opcion key={o} marcada={f.tipo_agua === o} onClick={() => cambiar('tipo_agua', o)}>
-                    <span className="first-letter:uppercase">{o.replace('rellanada', 'rellenada (garrafón)').replace(/\.$/, '')}</span>
-                  </Opcion>
-                ))}
-              </div>
-            </Campo>
-            <Campo label="¿Cocinas con agua de la llave?" error={errores.cocina_agua_llave}>
-              <div className="grid grid-cols-2 gap-2">
-                {opciones.cocina_agua.map((o) => <Opcion key={o} marcada={f.cocina_agua_llave === o} onClick={() => cambiar('cocina_agua_llave', o)}>{o}</Opcion>)}
-              </div>
-            </Campo>
-            <Campo label="Padecimientos (elige uno o varios)" error={errores.padecimientos}>
-              <div className="space-y-2">
-                {opciones.padecimientos.map((o) => (
-                  <Opcion key={o} tipo="checkbox" marcada={f.padecimientos.includes(o)} onClick={() => { alternarPadecimiento(o); setErrores((e) => ({ ...e, padecimientos: undefined })) }}>
-                    {o}
-                  </Opcion>
-                ))}
-                <input className={entrada} placeholder="Otro padecimiento (opcional)" value={f.padecimiento_otro} onChange={(e) => cambiar('padecimiento_otro', e.target.value)} />
-              </div>
-            </Campo>
-          </>
-        )}
-
-        {paso === 3 && (
-          <>
-            <p className="text-slate-600">
-              Elige el día de tu toma de muestra. Las fechas empiezan a partir del <span className="font-semibold">{fechaLarga(disp.primer_dia).toLowerCase()}</span>.
-            </p>
-            {errores.fecha && <p className="text-sm text-red-600">{errores.fecha}</p>}
-            {disp.dias.length === 0 ? (
-              <p className="p-4 rounded-xl bg-amber-50 text-amber-900">
-                Por ahora no hay lugares disponibles. Llama al laboratorio: {opciones.laboratorio.telefono}.
-              </p>
             ) : (
-              <div className="grid grid-cols-2 gap-2">
-                {disp.dias.map((d) => (
-                  <button
-                    key={d.fecha} type="button"
-                    onClick={() => {
-                      cambiar('fecha', d.fecha)
-                      setF((x) => ({ ...x, fecha: d.fecha, hora: d.horarios.length === 1 ? d.horarios[0] : '' }))
-                      setTimeout(() => document.getElementById('horarios')?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
-                    }}
-                    className={`px-3 py-3 rounded-xl border text-left ${f.fecha === d.fecha ? 'border-teal-600 bg-teal-50 text-teal-900 font-semibold' : 'border-slate-300 bg-white text-slate-700'}`}
-                  >
-                    {fechaLarga(d.fecha)}
-                  </button>
-                ))}
-              </div>
+              <input className={entrada} value={f.municipio_residencia} onChange={(e) => cambiar('municipio_residencia', e.target.value)} />
             )}
-            {diaElegido && diaElegido.horarios.length > 0 && (
-              <div id="horarios">
-                <p className="text-sm font-semibold text-slate-700 mb-2">Horario</p>
-                <div className="grid grid-cols-3 gap-2">
-                  {diaElegido.horarios.map((h) => (
-                    <button key={h} type="button" onClick={() => cambiar('hora', h)}
-                      className={`py-3 rounded-xl border text-base ${f.hora === h ? 'border-teal-600 bg-teal-600 text-white font-semibold' : 'border-slate-300 bg-white text-slate-700'}`}>
-                      {h}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </>
-        )}
+          </Campo>
+        </div>
+      )}
 
-        {paso === 4 && (
-          <>
-            <div className="rounded-2xl bg-slate-50 p-4 space-y-1 text-slate-700">
-              <p className="font-semibold text-slate-800">{[f.nombre, f.apellido_paterno, f.apellido_materno].filter(Boolean).join(' ')}</p>
-              <p className="text-sm font-mono">{curp?.curp}</p>
-              <p className="text-sm">Tel. {f.telefono}</p>
-              <p className="text-sm font-semibold text-teal-800 pt-1">
-                Cita: {f.fecha && fechaLarga(f.fecha).toLowerCase()}{f.hora ? `, ${f.hora} h` : ''}
-              </p>
-            </div>
-            <div className="space-y-2">
-              <Opcion tipo="checkbox" marcada={f.whatsapp} onClick={() => cambiar('whatsapp', !f.whatsapp)}>
-                Acepto recibir por WhatsApp el recordatorio de mi cita
-              </Opcion>
-              <Opcion tipo="checkbox" marcada={f.entrega_resultados} onClick={() => cambiar('entrega_resultados', !f.entrega_resultados)}>
-                Acepto que me entreguen mis resultados por medios electrónicos
-              </Opcion>
-              {f.email.trim() && (
-                <Opcion tipo="checkbox" marcada={f.email_consent} onClick={() => cambiar('email_consent', !f.email_consent)}>
-                  Acepto recibir información por correo electrónico
-                </Opcion>
-              )}
-              <Opcion tipo="checkbox" marcada={f.acepta_aviso} onClick={() => cambiar('acepta_aviso', !f.acepta_aviso)}>
-                <span>
-                  Acepto que el laboratorio trate mis datos personales y de salud para realizar mis estudios y entregar mis
-                  resultados, conforme al{' '}
-                  {opciones.aviso_privacidad_url ? (
-                    <a href={opciones.aviso_privacidad_url} target="_blank" rel="noreferrer" className="underline text-teal-700" onClick={(e) => e.stopPropagation()}>aviso de privacidad</a>
-                  ) : 'aviso de privacidad'}.
+      {paso === 3 && (
+        <>
+          <div className="grid grid-cols-2 gap-2.5 -mt-1">
+            {[['peso', 'Peso', 'kg', '70', 'decimal'], ['estatura', 'Estatura', 'cm', '165', 'numeric']].map(([campo, label, unidad, ph, modo]) => (
+              <label key={campo} className="bg-white rounded-[20px] px-4 py-3.5 flex flex-col gap-1 text-[13px] font-bold text-[#4A5B70]">
+                {label}
+                <span className="flex items-baseline gap-1.5">
+                  <input inputMode={modo} placeholder={ph} value={f[campo]}
+                    onChange={(e) => cambiar(campo, campo === 'peso' ? e.target.value.replace(',', '.') : e.target.value)}
+                    className="w-full min-w-0 p-0 text-[28px] font-extrabold text-[#0B2545] bg-transparent placeholder:text-[#C3CDD8] focus:outline-none" />
+                  <span className="text-[15px] font-bold">{unidad}</span>
                 </span>
-              </Opcion>
-              {errores.acepta_aviso && <p className="text-sm text-red-600">{errores.acepta_aviso}</p>}
-            </div>
-            {errorEnvio && (
-              <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 flex gap-2">
-                <AlertTriangle className="w-5 h-5 shrink-0" /> <span>{errorEnvio}</span>
-              </div>
-            )}
-          </>
-        )}
-      </div>
+                {errores[campo] && <span className="text-xs font-semibold text-[#B42318]">{errores[campo]}</span>}
+              </label>
+            ))}
+          </div>
 
-      <div className="flex gap-3">
-        {paso > 0 && (
-          <button type="button" onClick={() => setPaso((p) => p - 1)} className="px-5 py-3.5 rounded-xl border border-slate-300 bg-white text-slate-700 font-semibold flex items-center gap-1">
-            <ChevronLeft className="w-5 h-5" /> Atrás
-          </button>
-        )}
-        {paso < PASOS.length - 1 ? (
-          <button type="button" onClick={siguiente} className="flex-1 py-3.5 rounded-xl bg-teal-700 text-white font-semibold flex items-center justify-center gap-1">
-            Continuar <ChevronRight className="w-5 h-5" />
-          </button>
-        ) : (
-          <button type="button" disabled={enviando} onClick={enviar} className="flex-1 py-3.5 rounded-xl bg-teal-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-60">
-            {enviando ? <Loader2 className="w-5 h-5 animate-spin" /> : <CalendarCheck className="w-5 h-5" />} Registrarme
-          </button>
-        )}
-      </div>
+          <div className={`${tarjeta} flex flex-col gap-3`}>
+            <p className="text-[15px] font-bold">Servicio médico</p>
+            <div className="grid grid-cols-4 gap-2">
+              {[...opciones.derechohabiencia, 'Otro'].map((o) => (
+                <Chip key={o} activo={f.derechohabiencia === o} onClick={() => cambiar('derechohabiencia', o)} className="h-[46px] rounded-[14px] text-sm font-bold">{o}</Chip>
+              ))}
+            </div>
+            {f.derechohabiencia === 'Otro' && (
+              <input className={`${entrada} h-12`} placeholder="¿Cuál?" value={f.derechohabiencia_otro} onChange={(e) => cambiar('derechohabiencia_otro', e.target.value)} />
+            )}
+            <Error>{errores.derechohabiencia}</Error>
+          </div>
+
+          <div className={`${tarjeta} flex flex-col gap-3`}>
+            <div>
+              <p className="text-[15px] font-bold">¿Tomas algún suplemento?</p>
+              <p className="mt-0.5 text-[13px] text-[#4A5B70]">Creatina, proteína, etc.</p>
+            </div>
+            <Segmentado opciones={['No', 'Sí']} valor={f.toma_suplemento} onElegir={(o) => cambiar('toma_suplemento', o)} />
+            {f.toma_suplemento === 'Sí' && (
+              <Campo label="¿Cuál?">
+                <input className={`${entrada} h-12`} placeholder="Ej. creatina" value={f.suplemento} onChange={(e) => cambiar('suplemento', e.target.value)} />
+              </Campo>
+            )}
+            <Error>{errores.suplemento}</Error>
+          </div>
+
+          <div className={`${tarjeta} flex flex-col gap-2.5`}>
+            <p className="text-[15px] font-bold">¿Qué agua tomas?</p>
+            {opciones.tipos_agua.map((o) => {
+              const on = f.tipo_agua === o
+              return (
+                <button key={o} type="button" aria-pressed={on} onClick={() => cambiar('tipo_agua', o)}
+                  className="flex items-center gap-3 min-h-14 px-3.5 py-2 rounded-2xl border-[1.5px] text-left text-[15px] font-semibold"
+                  style={{ borderColor: on ? ACENTO : BORDE, background: on ? TINTE : '#FFFFFF' }}>
+                  <span className="w-9 h-9 shrink-0 rounded-[11px] flex items-center justify-center" style={{ background: TINTE, color: ACENTO }}>
+                    <Droplet className="w-[18px] h-[18px]" />
+                  </span>
+                  <span className="flex-1">{textoAgua(o)}</span>
+                  <span className="w-[22px] h-[22px] shrink-0 rounded-full border-2 flex items-center justify-center text-white"
+                    style={{ borderColor: on ? ACENTO : BORDE, background: on ? ACENTO : '#FFFFFF' }}>
+                    {on && <Check className="w-3 h-3" strokeWidth={3.5} />}
+                  </span>
+                </button>
+              )
+            })}
+            <Error>{errores.tipo_agua}</Error>
+          </div>
+
+          <div className={`${tarjeta} flex flex-col gap-3`}>
+            <p className="text-[15px] font-bold">¿Cocinas con agua de la llave?</p>
+            <Segmentado opciones={opciones.cocina_agua} valor={f.cocina_agua_llave} onElegir={(o) => cambiar('cocina_agua_llave', o)} />
+            <Error>{errores.cocina_agua_llave}</Error>
+          </div>
+
+          <div className={`${tarjeta} flex flex-col gap-3`}>
+            <div>
+              <p className="text-[15px] font-bold">¿Tienes alguno de estos padecimientos?</p>
+              <p className="mt-0.5 text-[13px] text-[#4A5B70]">Elige uno o varios</p>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {opciones.padecimientos.map((o) => {
+                const on = f.padecimientos.includes(o)
+                return (
+                  <Chip key={o} activo={on} onClick={() => alternarPadecimiento(o)} className="flex items-center gap-1.5 min-h-11 px-3.5 py-2 rounded-[22px] text-sm font-semibold text-left">
+                    {on && <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={3} />}
+                    {o.replace(/(\S)\(/, '$1 (')}
+                  </Chip>
+                )
+              })}
+            </div>
+            <input aria-label="Otro padecimiento" className={`${entrada} h-12 text-[15px]`} placeholder="Otro padecimiento (opcional)"
+              value={f.padecimiento_otro} onChange={(e) => cambiar('padecimiento_otro', e.target.value)} />
+            <Error>{errores.padecimientos}</Error>
+          </div>
+        </>
+      )}
+
+      {paso === 4 && (
+        <>
+          {disp.dias.length === 0 ? (
+            <p className="p-4 rounded-[20px] bg-[#FFF4E5] border border-[#F3D3A1] text-[#6B4100]">
+              Por ahora no hay lugares disponibles. Llama al laboratorio: {opciones.laboratorio.telefono}.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-baseline justify-between">
+                <p className="text-[15px] font-bold">Día</p>
+                <p className="text-[13px] font-semibold text-[#4A5B70]">{mesAnio(f.fecha || disp.dias[0].fecha)}</p>
+              </div>
+              <div className="flex gap-2.5 overflow-x-auto -mx-5 px-5 pt-0.5 pb-1.5 [scrollbar-width:none]">
+                {disp.dias.map((d) => {
+                  const on = f.fecha === d.fecha
+                  return (
+                    <button key={d.fecha} type="button" aria-pressed={on} aria-label={fechaLarga(d.fecha)}
+                      onClick={() => {
+                        setF((x) => ({ ...x, fecha: d.fecha, hora: d.horarios.length === 1 ? d.horarios[0] : '' }))
+                        setErrores((e) => ({ ...e, fecha: undefined }))
+                        setTimeout(() => horariosRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 50)
+                      }}
+                      className="shrink-0 w-[66px] h-[88px] rounded-[20px] border-[1.5px] flex flex-col items-center justify-center gap-0.5"
+                      style={{ background: on ? TINTA : '#FFFFFF', color: on ? '#FFFFFF' : TINTA, borderColor: on ? TINTA : BORDE }}>
+                      <span className="text-xs font-bold tracking-wider">{diaCorto(d.fecha)}</span>
+                      <span className="text-[26px] font-extrabold leading-tight">{fecha(d.fecha).getDate()}</span>
+                      <span className="text-xs font-semibold">{mesCorto(d.fecha)}</span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {diaElegido && diaElegido.horarios.length > 0 && (
+            <div ref={horariosRef} className={`${tarjeta} flex flex-col gap-3`}>
+              <p className="text-[15px] font-bold">Hora</p>
+              {[['Mañana', horasManana], ['Tarde', horasTarde]].filter(([, l]) => l.length).map(([t, lista]) => (
+                <div key={t} className="flex flex-col gap-2.5">
+                  <p className="text-xs font-bold tracking-wider uppercase text-[#4A5B70]">{t}</p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {lista.map((h) => (
+                      <Chip key={h} activo={f.hora === h} onClick={() => { cambiar('hora', h); setErrores((e) => ({ ...e, fecha: undefined })) }}
+                        className="h-12 rounded-[14px] text-[15px] font-bold">{h}</Chip>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <Error>{errores.fecha}</Error>
+
+          <div className="flex items-center gap-3 px-4 py-3.5 rounded-[18px] bg-[#0B2545] text-white">
+            <CalendarDays className="w-[22px] h-[22px] shrink-0" />
+            <p className="text-sm font-semibold leading-snug">
+              {f.fecha
+                ? `${fechaLarga(f.fecha)}${f.hora ? ` · ${f.hora} h` : diaElegido?.horarios.length ? ' · elige un horario' : ''}`
+                : 'Elige un día para ver los horarios'}
+            </p>
+          </div>
+        </>
+      )}
+
+      {paso === 5 && (
+        <>
+          <div className="bg-white rounded-[22px] overflow-hidden">
+            <div className="px-[18px] py-4 flex items-start gap-3">
+              <div className="flex-1 min-w-0">
+                <p className="text-[17px] font-extrabold">{[f.nombre, f.apellido_paterno, f.apellido_materno].filter(Boolean).join(' ')}</p>
+                <p className="mt-1 text-sm font-['JetBrains_Mono',monospace] text-[#4A5B70]">{curp?.curp}</p>
+                <p className="mt-0.5 text-sm text-[#4A5B70]">Tel. {telefonoBonito(f.telefono)}</p>
+              </div>
+              <button type="button" onClick={() => setPaso(1)} className="min-h-11 px-3 text-sm font-bold" style={{ color: ACENTO }}>Editar</button>
+            </div>
+            <div className="h-px bg-[#E6ECF2] mx-[18px]" />
+            <div className="px-[18px] py-4 flex items-center gap-3" style={{ background: TINTE }}>
+              <div className="w-11 h-11 shrink-0 rounded-[14px] text-white flex items-center justify-center" style={{ background: ACENTO }}>
+                <CalendarDays className="w-[22px] h-[22px]" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-[15px] font-extrabold">{f.fecha ? fechaLarga(f.fecha) : 'Sin día elegido'}</p>
+                {f.hora && <p className="mt-0.5 text-sm font-semibold text-[#2C3E55]">A las {f.hora} h</p>}
+              </div>
+              <button type="button" onClick={() => setPaso(4)} className="min-h-11 px-3 text-sm font-bold" style={{ color: ACENTO }}>Cambiar</button>
+            </div>
+          </div>
+
+          <div className="bg-white rounded-[22px] px-4 py-1.5">
+            <Interruptor activo={f.whatsapp} onClick={() => cambiar('whatsapp', !f.whatsapp)}>
+              Acepto recibir por WhatsApp el recordatorio de mi cita
+            </Interruptor>
+            <Interruptor activo={f.entrega_resultados} onClick={() => cambiar('entrega_resultados', !f.entrega_resultados)}>
+              Acepto que me entreguen mis resultados por medios electrónicos
+            </Interruptor>
+            {f.email.trim() && (
+              <Interruptor activo={f.email_consent} onClick={() => cambiar('email_consent', !f.email_consent)}>
+                Acepto recibir información por correo electrónico
+              </Interruptor>
+            )}
+            <Interruptor activo={f.acepta_aviso} onClick={() => cambiar('acepta_aviso', !f.acepta_aviso)} linea={false}>
+              Acepto que el laboratorio trate mis datos personales y de salud para realizar mis estudios y entregar mis
+              resultados, conforme al{' '}
+              {opciones.aviso_privacidad_url ? (
+                <a href={opciones.aviso_privacidad_url} target="_blank" rel="noreferrer" className="underline" style={{ color: ACENTO }}
+                  onClick={(e) => e.stopPropagation()}>aviso de privacidad</a>
+              ) : 'aviso de privacidad'}
+            </Interruptor>
+          </div>
+          <Error>{errores.acepta_aviso}</Error>
+          {errorEnvio && (
+            <div className="p-4 rounded-[18px] bg-red-50 border border-red-200 text-red-800 flex gap-2 text-sm">
+              <AlertTriangle className="w-5 h-5 shrink-0" /> <span>{errorEnvio}</span>
+            </div>
+          )}
+        </>
+      )}
     </Pantalla>
   )
 }
 
-function Pantalla({ children }) {
+function BotonPrincipal({ onClick, children, deshabilitado = false, gris = false }) {
   return (
-    <div className="min-h-screen bg-slate-100">
-      <header className="bg-[var(--color-sidebar)] text-white print:hidden">
-        <div className="max-w-lg mx-auto px-5 py-4 flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center">
-            <FlaskConical className="w-5 h-5 text-emerald-300" />
+    <button type="button" onClick={onClick} disabled={deshabilitado}
+      className="flex-1 h-14 rounded-2xl text-base font-bold flex items-center justify-center gap-2 disabled:opacity-70"
+      style={{ background: gris ? BORDE : ACENTO, color: gris ? '#4A5B70' : '#FFFFFF' }}>
+      {children}
+      <ArrowRight className="w-5 h-5" strokeWidth={2.4} />
+    </button>
+  )
+}
+
+function Pantalla({ children, atras = null, extra = null, progreso = null, pie = null }) {
+  return (
+    <div className="min-h-dvh bg-[#EEF3F8] print:bg-white">
+      <div className="min-h-dvh max-w-md mx-auto flex flex-col text-[#0B2545] font-['Plus_Jakarta_Sans',system-ui,sans-serif]">
+        <header className="sticky top-0 z-10 bg-[#EEF3F8] print:hidden">
+          <div className="flex items-center gap-3 px-5 pt-[18px] pb-3">
+            {atras ? (
+              <button type="button" aria-label="Regresar al paso anterior" onClick={atras}
+                className="w-11 h-11 shrink-0 rounded-[14px] border-[1.5px] border-[#D5DEE8] bg-white flex items-center justify-center">
+                <ChevronLeft className="w-5 h-5" strokeWidth={2.2} />
+              </button>
+            ) : (
+              <div className="w-11 h-11 shrink-0 rounded-[14px] bg-[#0B2545] flex items-center justify-center"><Rinones /></div>
+            )}
+            <div className="flex-1 min-w-0">
+              <p className="text-[15px] font-bold leading-tight">Laboratorio de función renal</p>
+              <p className="mt-0.5 text-xs font-medium text-[#4A5B70]">INAER · Registro de estudios</p>
+            </div>
+            {extra}
           </div>
-          <div>
-            <p className="font-bold leading-tight">Laboratorio de función renal</p>
-            <p className="text-xs text-white/60">Registro para estudios</p>
-          </div>
-        </div>
-      </header>
-      <main className="max-w-lg mx-auto px-4 py-6 space-y-5">{children}</main>
+          {progreso != null && (
+            <div className="flex gap-1.5 px-5 pb-1.5">
+              {PASOS.map((p, i) => <div key={p} className="flex-1 h-1.5 rounded-full" style={{ background: i < progreso ? ACENTO : BORDE }} />)}
+            </div>
+          )}
+        </header>
+        <main className="flex-1 px-5 pt-3 pb-7 flex flex-col gap-5">{children}</main>
+        {pie && (
+          <footer className="sticky bottom-0 px-5 pt-3 pb-[max(26px,env(safe-area-inset-bottom))] bg-white border-t border-[#E1E8F0] flex gap-2.5 print:hidden">
+            {pie}
+          </footer>
+        )}
+      </div>
     </div>
   )
 }
