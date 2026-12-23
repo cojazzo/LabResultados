@@ -4,6 +4,7 @@ import { login, getMe } from '../api/client.js'
 import { useAuth } from '../context/AuthContext.jsx'
 import { useNotification } from '../context/NotificationContext.jsx'
 import { FlaskConical, Lock, User, Loader2 } from 'lucide-react'
+import logoBlanco from '../assets/marca/inaer-blanco.png'
 
 export default function LoginPage() {
   const [username, setUsername] = useState('')
@@ -56,8 +57,13 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-slate-900 bg-gradient-to-tr from-slate-950 via-slate-900 to-teal-950">
-      <div className="w-full max-w-md p-8 mx-4 bg-white/10 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl">
+    <div className="flex flex-col items-center justify-center min-h-screen px-4 py-10 bg-slate-900 bg-gradient-to-tr from-slate-950 via-slate-900 to-teal-950">
+      <img
+        src={logoBlanco}
+        alt="Instituto de Atención Integral de Enfermedades Renales del Estado de Aguascalientes"
+        className="w-full max-w-sm mb-8"
+      />
+      <div className="w-full max-w-md p-8 bg-white/10 backdrop-blur-xl border border-white/10 rounded-2xl shadow-2xl">
         <div className="flex flex-col items-center mb-8">
           <div className="flex items-center justify-center w-14 h-14 rounded-2xl bg-teal-500/20 border border-teal-500/30 text-teal-400 mb-4 animate-pulse">
             <FlaskConical className="w-7 h-7" />
