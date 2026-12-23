@@ -5,7 +5,7 @@ import {
 } from '../api/client.js'
 
 // Página externa para que los químicos del CHMH suban el Excel del Vitros.
-// Se publica sola por su subdominio (nginx :8081). Se entra con un usuario de LabResultados con rol carga_vitros.
+// Se publica sola por su subdominio (nginx :8081). Entran los usuarios de LabResultados con rol Químico.
 
 const mensajeError = (e) =>
   e?.response?.data?.detail || (e?.response ? `Error ${e.response.status}` : 'No hay conexión con el servidor.')
@@ -76,7 +76,7 @@ function Entrar({ onEntrar }) {
 
   return (
     <form onSubmit={enviar} className="mx-auto max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-sm">
-      <p className="text-sm text-slate-600">Entra con el usuario que te dio el laboratorio.</p>
+      <p className="text-sm text-slate-600">Entra con tu usuario de LabResultados.</p>
       <label className="block space-y-1">
         <span className="text-sm font-medium text-slate-700">Usuario</span>
         <input value={usuario} onChange={(e) => setUsuario(e.target.value)} autoComplete="username" required autoFocus

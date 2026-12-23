@@ -2,9 +2,9 @@
 Página de carga del Excel del Vitros para los químicos del CHMH.
 
 Se publica por un subdominio propio del túnel de Cloudflare (nginx del frontend, puerto 8081), que solo sirve la
-página /carga-vitros y esta API. Se entra con un usuario de LabResultados con rol `carga_vitros`, que se da de alta
-en Usuarios. Ese rol solo sirve aquí: no entra al panel ni al resto de la API (core/security.py), y desde aquí no
-entra ningún otro rol, así que las cuentas del laboratorio no quedan expuestas a internet.
+página /carga-vitros y esta API. Entran los usuarios de LabResultados con rol Químico (ROLES_CARGA_VITROS); los
+demás roles (admin, técnicos) no entran por aquí, así que esas cuentas no quedan expuestas a internet. La sesión de
+esta página solo sirve para subir el Excel y ver sus cargas: no da acceso al panel ni al resto de la API.
 
 - POST /carga-vitros/entrar   usuario + contraseña -> token de la página (8 h)
 - GET  /carga-vitros/sesion   usuario con el que se entró
@@ -29,7 +29,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.core.security import ROL_CARGA_VITROS, get_password_hash, verify_password
+from app.core.security import ROLES_CARGA_VITROS, get_password_hash, verify_password
 from app.database import get_db
 from app.models import Lote, User
 from app.services.vitros_correo import cargar_excel_vitros
@@ -80,7 +80,7 @@ async def entrar(datos: Entrada, request: Request, db: AsyncSession = Depends(ge
                             "Demasiados intentos fallidos. Espera 15 minutos e inténtalo de nuevo.")
     user = (await db.execute(select(User).where(User.username == usuario))).scalar_one_or_none()
     valida = verify_password(datos.contrasena, user.hashed_password if user else _HASH_FALSO)
-    if not (user and valida and user.is_active and user.rol == ROL_CARGA_VITROS):
+    if not (user and valida and user.is_active and user.rol in ROLES_CARGA_VITROS):
         ahora = time.monotonic()
         _fallos[k_usuario].append(ahora)
         _fallos[k_ip].append(ahora)
@@ -94,7 +94,7 @@ async def entrar(datos: Entrada, request: Request, db: AsyncSession = Depends(ge
 
 
 async def usuario_carga(authorization: str = Header(None), db: AsyncSession = Depends(get_db)) -> User:
-    """Usuario activo con rol carga_vitros, a partir del token de esta página."""
+    """Usuario activo con rol de químico, a partir del token de esta página."""
     no_valida = HTTPException(status.HTTP_401_UNAUTHORIZED, "La sesión no es válida o caducó. Vuelve a entrar.")
     if not authorization or not authorization.startswith("Bearer "):
         raise no_valida
@@ -105,7 +105,7 @@ async def usuario_carga(authorization: str = Header(None), db: AsyncSession = De
     except jwt.PyJWTError:
         raise no_valida
     user = (await db.execute(select(User).where(User.username == datos["sub"]))).scalar_one_or_none()
-    if not user or not user.is_active or user.rol != ROL_CARGA_VITROS:
+    if not user or not user.is_active or user.rol not in ROLES_CARGA_VITROS:
         raise no_valida
     return user
 

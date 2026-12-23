@@ -246,7 +246,7 @@ export const aplicarLecturaEquipo = (id, identificacion) =>
   client.post(`/equipos/lecturas/${id}/aplicar`, identificacion ? { identificacion } : {})
 export const rechazarLecturaEquipo = (id, motivo) => client.post(`/equipos/lecturas/${id}/rechazar`, { motivo })
 
-// Página de carga del Vitros (subdominio propio): sesión propia con usuarios de rol carga_vitros, no la del panel
+// Página de carga del Vitros (subdominio propio): sesión propia (químicos), distinta de la del panel
 const TOKEN_CARGA_VITROS = 'carga_vitros_token'
 export const getTokenCargaVitros = () => sessionStorage.getItem(TOKEN_CARGA_VITROS)
 export const salirCargaVitros = () => sessionStorage.removeItem(TOKEN_CARGA_VITROS)

@@ -1,4 +1,4 @@
-"""Página de carga del Vitros con usuarios de rol carga_vitros. Datos y usuarios sintéticos."""
+"""Página de carga del Vitros para usuarios con rol químico. Datos y usuarios sintéticos."""
 import itertools
 
 import pytest
@@ -16,7 +16,7 @@ def limpiar_contadores():
     carga_vitros._subidas.clear()
 
 
-async def crear_usuario(client, auth_headers, rol="carga_vitros", password=CONTRASENA):
+async def crear_usuario(client, auth_headers, rol="quimico", password=CONTRASENA):
     n = next(_n)
     r = await client.post("/api/auth/register", headers=auth_headers, json={
         "username": f"quimica_prueba_{n}_{rol}", "email": f"quimica{n}.{rol}@chmh.example", "password": password,
@@ -36,18 +36,17 @@ async def sesion_de(client, auth_headers):
 
 
 @pytest.mark.asyncio
-async def test_contrasena_minima_para_el_rol_externo(client, auth_headers):
+async def test_contrasena_minima_para_quimicos(client, auth_headers):
     assert (await crear_usuario(client, auth_headers, password="corta")).status_code == 400
-    otro = (await crear_usuario(client, auth_headers, rol="tecnico", password="corta")).json()
-    r = await client.put(f"/api/auth/users/{otro['id']}", headers=auth_headers, json={"rol": "carga_vitros"})
-    assert r.status_code == 400  # cambiar a este rol exige contraseña nueva y larga
-    r = await client.put(f"/api/auth/users/{otro['id']}", headers=auth_headers,
-                         json={"rol": "carga_vitros", "password": CONTRASENA})
-    assert r.status_code == 200 and r.json()["rol"] == "carga_vitros"
+    quimico = (await crear_usuario(client, auth_headers)).json()
+    r = await client.put(f"/api/auth/users/{quimico['id']}", headers=auth_headers, json={"password": "corta"})
+    assert r.status_code == 400
+    # a otros roles no se les cambia la regla
+    assert (await crear_usuario(client, auth_headers, rol="tecnico", password="corta")).status_code == 201
 
 
 @pytest.mark.asyncio
-async def test_solo_entra_el_rol_carga_vitros_y_no_cruza_al_panel(client, auth_headers):
+async def test_solo_entran_quimicos_y_la_sesion_no_cruza_con_el_panel(client, auth_headers):
     usuario = (await crear_usuario(client, auth_headers)).json()["username"]
     tecnico = (await crear_usuario(client, auth_headers, rol="tecnico")).json()["username"]
 
@@ -63,10 +62,10 @@ async def test_solo_entra_el_rol_carga_vitros_y_no_cruza_al_panel(client, auth_h
     propio = {"Authorization": f"Bearer {r.json()['token']}"}
     assert (await client.get("/api/carga-vitros/sesion", headers=propio)).json()["usuario"] == usuario
 
-    # el token de la página no sirve en el panel, y el usuario externo no entra al panel
+    # el token de la página no sirve en el panel; el químico sigue entrando al panel con su login normal
     assert (await client.get("/api/auth/me", headers=propio)).status_code == 401
     r = await client.post("/api/auth/login", data={"username": usuario, "password": CONTRASENA})
-    assert r.status_code == 403
+    assert r.status_code == 200
     # el token del panel no sirve en la página
     assert (await client.get("/api/carga-vitros/sesion", headers=auth_headers)).status_code == 401
     assert (await client.get("/api/carga-vitros/sesion")).status_code == 401

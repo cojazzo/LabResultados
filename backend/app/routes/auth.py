@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.database import get_db
 from app.models import User
-from app.core.security import verify_password, get_password_hash, create_access_token, get_current_user, ROL_CARGA_VITROS
+from app.core.security import verify_password, get_password_hash, create_access_token, get_current_user, ROLES_CARGA_VITROS
 from pydantic import BaseModel, EmailStr
 
 router = APIRouter(prefix="/auth", tags=["Autenticación"])
@@ -17,7 +17,7 @@ class UserRegister(BaseModel):
     email: EmailStr
     password: str
     nombre_completo: str
-    rol: str = "tecnico"  # admin, tecnico, quimico, carga_vitros
+    rol: str = "tecnico"  # admin, tecnico, quimico
 
 class UserUpdate(BaseModel):
     email: Optional[EmailStr] = None
@@ -39,16 +39,13 @@ class UserResponse(BaseModel):
 MIN_CONTRASENA_EXTERNA = 10
 
 
-def _validar_contrasena_externa(rol: Optional[str], password: Optional[str], cambia_rol: bool = False) -> None:
-    """Los usuarios de la página de carga del Vitros entran desde internet: contraseña de al menos 10 caracteres."""
-    if rol != ROL_CARGA_VITROS:
-        return
-    if password is None and not cambia_rol:
-        return
-    if not password or len(password) < MIN_CONTRASENA_EXTERNA:
+def _validar_contrasena_externa(rol: Optional[str], password: Optional[str]) -> None:
+    """Los químicos pueden entrar desde internet (página de carga del Vitros): contraseña de al menos 10 caracteres
+    cada vez que se asigna una."""
+    if rol in ROLES_CARGA_VITROS and password is not None and len(password) < MIN_CONTRASENA_EXTERNA:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
-                            detail=f"Los usuarios de carga del Vitros necesitan una contraseña de al menos "
-                                   f"{MIN_CONTRASENA_EXTERNA} caracteres")
+                            detail=f"Los químicos necesitan una contraseña de al menos {MIN_CONTRASENA_EXTERNA} "
+                                   f"caracteres (pueden entrar a la página externa de carga del Vitros)")
 
 
 class Token(BaseModel):
@@ -78,10 +75,6 @@ async def login(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Usuario inactivo"
         )
-
-    if user.rol == ROL_CARGA_VITROS:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
-                            detail="Este usuario solo puede usar la página de carga del Vitros")
         
     access_token = create_access_token(subject=user.username)
     return {"access_token": access_token, "token_type": "bearer"}
@@ -101,7 +94,7 @@ async def register(
             detail="No tiene permisos para registrar usuarios"
         )
 
-    _validar_contrasena_externa(user_data.rol, user_data.password, cambia_rol=True)
+    _validar_contrasena_externa(user_data.rol, user_data.password)
 
     # Verificar si el usuario o email ya existen
     username_exists = await db.execute(select(User).where(User.username == user_data.username))
@@ -189,9 +182,7 @@ async def update_user(
     if user_data.nombre_completo is not None:
         user.nombre_completo = user_data.nombre_completo
 
-    rol_final = user_data.rol if user_data.rol is not None else user.rol
-    _validar_contrasena_externa(rol_final, user_data.password or None,
-                                cambia_rol=rol_final == ROL_CARGA_VITROS and user.rol != ROL_CARGA_VITROS)
+    _validar_contrasena_externa(user_data.rol if user_data.rol is not None else user.rol, user_data.password or None)
 
     if user_data.rol is not None:
         user.rol = user_data.rol

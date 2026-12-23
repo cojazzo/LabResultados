@@ -12,7 +12,6 @@ const ROL_LABELS = {
   admin: { label: 'Administrador', color: 'bg-violet-100 text-violet-700' },
   tecnico: { label: 'Técnico', color: 'bg-sky-100 text-sky-700' },
   quimico: { label: 'Químico', color: 'bg-teal-100 text-teal-700' },
-  carga_vitros: { label: 'Carga Vitros (externo)', color: 'bg-amber-100 text-amber-700' },
 }
 
 const EMPTY_FORM = {
@@ -365,13 +364,11 @@ export default function UsuariosPage() {
                   <option value="tecnico">Técnico</option>
                   <option value="quimico">Químico</option>
                   <option value="admin">Administrador</option>
-                  <option value="carga_vitros">Carga Vitros (externo)</option>
                 </select>
                 <p className="text-xs text-slate-400">
                   {formData.rol === 'admin' && 'Acceso completo al sistema, incluida la gestión de usuarios.'}
                   {formData.rol === 'tecnico' && 'Puede cargar archivos, consultar resultados y enviar reportes.'}
-                  {formData.rol === 'quimico' && 'Acceso a resultados y reportes. Puede validar análisis.'}
-                  {formData.rol === 'carga_vitros' && 'Solo entra a la página externa de carga del Excel del Vitros; no entra a este panel. Contraseña de al menos 10 caracteres.'}
+                  {formData.rol === 'quimico' && 'Acceso a resultados y reportes. Puede validar análisis y subir el Excel del Vitros desde vitros.inaer.app. Contraseña de al menos 10 caracteres.'}
                 </p>
               </div>
 
