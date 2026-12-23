@@ -19,6 +19,7 @@ import MuestrasPage from './pages/MuestrasPage.jsx'
 import EquipoUc1000Page from './pages/EquipoUc1000Page.jsx'
 import RegistroPublicoPage from './pages/RegistroPublicoPage.jsx'
 import SeguimientoPublicoPage from './pages/SeguimientoPublicoPage.jsx'
+import CargaVitrosPage from './pages/CargaVitrosPage.jsx'
 
 export default function App() {
   return (
@@ -26,6 +27,7 @@ export default function App() {
       <Route path="/login" element={<LoginPage />} />
       <Route path="/registro" element={<RegistroPublicoPage />} />
       <Route path="/seguimiento" element={<SeguimientoPublicoPage />} />
+      <Route path="/carga-vitros" element={<CargaVitrosPage />} />
       <Route
         path="/"
         element={

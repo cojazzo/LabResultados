@@ -63,7 +63,8 @@ def es_formato_vitros(contenido: bytes) -> bool:
 
 
 async def cargar_excel_vitros(db: AsyncSession, contenido: bytes, nombre: str, origen: str) -> dict:
-    """Carga un Excel del Vitros (sin duplicar). Devuelve {estado, lote_id, ...}. Hace commit."""
+    """Carga un Excel del Vitros (sin duplicar). `origen` queda como descripción del lote. Devuelve {estado, lote_id, ...}.
+    Hace commit. Lo usan la carga por correo y la página de carga del Vitros."""
     huella = hashlib.sha256(contenido).hexdigest()
     previo = (await db.execute(select(Lote).where(Lote.archivo_sha256 == huella).limit(1))).scalar_one_or_none()
     if previo:
@@ -78,11 +79,11 @@ async def cargar_excel_vitros(db: AsyncSession, contenido: bytes, nombre: str, o
         lote = await process_excel_file(db=db, file_content=contenido, filename=nombre, usuario_id=None)
     except Exception as e:  # no reintentar en cada vuelta: se registra y se contesta
         await db.rollback()
-        logger.exception("Error procesando Excel del Vitros por correo")
+        logger.exception("Error procesando Excel del Vitros (%s)", nombre)
         lote = Lote(nombre=nombre, estado="error", total_registros=0, registros_exitosos=0, registros_error=0,
                     log_errores=json.dumps([{"error": f"Error interno al procesar: {e}"}], ensure_ascii=False))
         db.add(lote)
-    lote.descripcion = f"Excel del Vitros por correo — {origen}"[:250]
+    lote.descripcion = origen[:250]
     lote.archivo_sha256 = huella
     await db.commit()
     await db.refresh(lote)
@@ -183,7 +184,8 @@ async def revisar_buzon(db: AsyncSession, cliente: Optional[ClienteBuzon] = None
                                    "mensaje": "Adjunto ilegible."})
                 continue
             resultados.append(await cargar_excel_vitros(
-                db, contenido, adj.get("nombre", "vitros.xlsx"), f"{remitente}: {m.get('asunto', '')}"))
+                db, contenido, adj.get("nombre", "vitros.xlsx"),
+                f"Excel del Vitros por correo — {remitente}: {m.get('asunto', '')}"))
         await cliente.marcar(m, "mover", s.VITROS_CARPETA_PROCESADOS,
                              respuesta_html(resultados) if s.VITROS_RESPONDER else None)
         correos.append({"remitente": remitente, "asunto": m.get("asunto"), "estado": "procesado",

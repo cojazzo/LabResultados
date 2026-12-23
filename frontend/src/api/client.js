@@ -245,3 +245,13 @@ export const getLecturasEquipo = (params) => client.get('/equipos/lecturas', { p
 export const aplicarLecturaEquipo = (id, identificacion) =>
   client.post(`/equipos/lecturas/${id}/aplicar`, identificacion ? { identificacion } : {})
 export const rechazarLecturaEquipo = (id, motivo) => client.post(`/equipos/lecturas/${id}/rechazar`, { motivo })
+
+// Página de carga del Vitros (subdominio propio detrás de Cloudflare Access): la sesión la da Access, no LabResultados
+const cargaVitros = axios.create({ baseURL: '/api/carga-vitros', withCredentials: true })
+export const getSesionCargaVitros = () => cargaVitros.get('/sesion')
+export const getCargasVitros = () => cargaVitros.get('/cargas')
+export const subirExcelVitros = (archivo, onUploadProgress) => {
+  const datos = new FormData()
+  datos.append('archivo', archivo)
+  return cargaVitros.post('/subir', datos, { onUploadProgress })
+}

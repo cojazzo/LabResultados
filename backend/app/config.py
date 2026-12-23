@@ -53,6 +53,10 @@ class Settings(BaseSettings):
     VITROS_REMITENTES: str = ""  # correos o dominios autorizados, separados por coma: "a@x.gob.mx,@chmh.gob.mx"
     VITROS_CARPETA_PROCESADOS: str = "Vitros procesados"
     VITROS_RESPONDER: bool = True  # contestar al remitente con el resumen de la carga
+    # Página de carga del Vitros (subdominio propio detrás de Cloudflare Access). Vacíos = página desactivada.
+    CF_ACCESS_TEAM_DOMAIN: str = ""  # p. ej. "inaer.cloudflareaccess.com"
+    CF_ACCESS_AUD: str = ""  # "Application Audience (AUD) Tag" de la aplicación de Access
+    VITROS_CARGA_CORREOS: str = ""  # quién puede subir: "quimico@x.gob.mx,@chmh.gob.mx" (además de la política de Access)
 
     # Twilio (WhatsApp) - DEPRECATED en backend (se mueve a n8n)
     TWILIO_ACCOUNT_SID: str = "your-twilio-sid"
