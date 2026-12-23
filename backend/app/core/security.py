@@ -16,6 +16,16 @@ import bcrypt
 
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/auth/login")
 
+# Usuarios externos que solo suben el Excel del Vitros desde su página (routes/carga_vitros.py).
+# No pueden entrar al panel ni usar el resto de la API.
+ROL_CARGA_VITROS = "carga_vitros"
+
+
+def _rechazar_rol_externo(user: User) -> None:
+    if user.rol == ROL_CARGA_VITROS:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="Este usuario solo puede usar la página de carga del Vitros")
+
 def get_password_hash(password: str) -> str:
     return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
 
@@ -55,6 +65,7 @@ async def get_current_user(
     user = result.scalar_one_or_none()
     if user is None:
         raise credentials_exception
+    _rechazar_rol_externo(user)
     return user
 
 from fastapi import Header
@@ -98,4 +109,5 @@ async def get_current_user_or_system(
     user = result.scalar_one_or_none()
     if user is None:
         raise credentials_exception
+    _rechazar_rol_externo(user)
     return user

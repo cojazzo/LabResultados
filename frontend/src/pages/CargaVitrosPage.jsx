@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AlertTriangle, CheckCircle2, FileSpreadsheet, FlaskConical, Loader2, UploadCloud, XCircle } from 'lucide-react'
-import { getCargasVitros, getSesionCargaVitros, subirExcelVitros } from '../api/client.js'
+import { AlertTriangle, CheckCircle2, FileSpreadsheet, FlaskConical, Loader2, LogIn, LogOut, UploadCloud, XCircle } from 'lucide-react'
+import {
+  entrarCargaVitros, getCargasVitros, getSesionCargaVitros, getTokenCargaVitros, salirCargaVitros, subirExcelVitros,
+} from '../api/client.js'
 
 // Página externa para que los químicos del CHMH suban el Excel del Vitros.
-// Se publica sola por su subdominio (nginx :8081) detrás de Cloudflare Access; la sesión la da Access.
+// Se publica sola por su subdominio (nginx :8081). Se entra con un usuario de LabResultados con rol carga_vitros.
 
 const mensajeError = (e) =>
   e?.response?.data?.detail || (e?.response ? `Error ${e.response.status}` : 'No hay conexión con el servidor.')
@@ -51,8 +53,53 @@ function Resultado({ r }) {
   )
 }
 
+function Entrar({ onEntrar }) {
+  const [usuario, setUsuario] = useState('')
+  const [contrasena, setContrasena] = useState('')
+  const [enviando, setEnviando] = useState(false)
+  const [error, setError] = useState('')
+
+  const enviar = async (e) => {
+    e.preventDefault()
+    setEnviando(true)
+    setError('')
+    try {
+      await entrarCargaVitros(usuario, contrasena)
+      onEntrar()
+    } catch (err) {
+      setError(mensajeError(err))
+      setContrasena('')
+    } finally {
+      setEnviando(false)
+    }
+  }
+
+  return (
+    <form onSubmit={enviar} className="mx-auto max-w-sm space-y-4 rounded-2xl bg-white p-6 shadow-sm">
+      <p className="text-sm text-slate-600">Entra con el usuario que te dio el laboratorio.</p>
+      <label className="block space-y-1">
+        <span className="text-sm font-medium text-slate-700">Usuario</span>
+        <input value={usuario} onChange={(e) => setUsuario(e.target.value)} autoComplete="username" required autoFocus
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20" />
+      </label>
+      <label className="block space-y-1">
+        <span className="text-sm font-medium text-slate-700">Contraseña</span>
+        <input type="password" value={contrasena} onChange={(e) => setContrasena(e.target.value)}
+          autoComplete="current-password" required
+          className="w-full rounded-lg border border-slate-300 px-3 py-2 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20" />
+      </label>
+      {error && <p className="text-sm text-red-700">{error}</p>}
+      <button type="submit" disabled={enviando}
+        className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-blue-700 px-5 py-2.5 font-medium text-white hover:bg-blue-800 disabled:bg-slate-300">
+        {enviando ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />} Entrar
+      </button>
+    </form>
+  )
+}
+
 export default function CargaVitrosPage() {
   const [sesion, setSesion] = useState(null)
+  const [pedirEntrada, setPedirEntrada] = useState(!getTokenCargaVitros())
   const [errorSesion, setErrorSesion] = useState('')
   const [archivo, setArchivo] = useState(null)
   const [progreso, setProgreso] = useState(null)
@@ -66,12 +113,26 @@ export default function CargaVitrosPage() {
     getCargasVitros().then((r) => setCargas(r.data)).catch(() => {})
   }, [])
 
+  const salir = useCallback(() => {
+    salirCargaVitros()
+    setSesion(null)
+    setCargas([])
+    setResultado(null)
+    setArchivo(null)
+    setPedirEntrada(true)
+  }, [])
+
+  const cargarSesion = useCallback(() => {
+    setErrorSesion('')
+    getSesionCargaVitros()
+      .then((r) => { setSesion(r.data); setPedirEntrada(false); actualizarCargas() })
+      .catch((e) => (e?.response?.status === 401 ? salir() : setErrorSesion(mensajeError(e))))
+  }, [actualizarCargas, salir])
+
   useEffect(() => {
     document.title = 'Carga del Excel del Vitros'
-    getSesionCargaVitros()
-      .then((r) => { setSesion(r.data); actualizarCargas() })
-      .catch((e) => setErrorSesion(mensajeError(e)))
-  }, [actualizarCargas])
+    if (getTokenCargaVitros()) cargarSesion()
+  }, [cargarSesion])
 
   const elegir = (f) => {
     setResultado(null)
@@ -94,7 +155,8 @@ export default function CargaVitrosPage() {
       if (input.current) input.current.value = ''
       actualizarCargas()
     } catch (e) {
-      setError(mensajeError(e))
+      if (e?.response?.status === 401) salir()
+      else setError(mensajeError(e))
     } finally {
       setProgreso(null)
     }
@@ -111,12 +173,22 @@ export default function CargaVitrosPage() {
             <h1 className="text-lg font-semibold leading-tight">Carga del Excel del Vitros</h1>
             <p className="text-sm text-blue-100">LabResultados · INAER</p>
           </div>
-          {sesion && <span className="truncate text-sm text-blue-100">{sesion.correo}</span>}
+          {sesion && (
+            <div className="flex min-w-0 items-center gap-3">
+              <span className="truncate text-sm text-blue-100">{sesion.nombre || sesion.usuario}</span>
+              <button type="button" onClick={salir} title="Salir"
+                className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-sm text-blue-100 hover:bg-blue-700 hover:text-white">
+                <LogOut className="h-4 w-4" /> Salir
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
       <main className="mx-auto max-w-3xl space-y-6 px-4 py-6">
-        {errorSesion ? (
+        {pedirEntrada ? (
+          <Entrar onEntrar={cargarSesion} />
+        ) : errorSesion ? (
           <div className="flex items-start gap-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-800">
             <XCircle className="mt-0.5 h-5 w-5 shrink-0" />
             <p>{errorSesion}</p>

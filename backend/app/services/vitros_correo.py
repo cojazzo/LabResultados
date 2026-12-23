@@ -62,7 +62,8 @@ def es_formato_vitros(contenido: bytes) -> bool:
     return bool(cols & {"nts", "sexo_del_paciente", "edad_del_paciente"})
 
 
-async def cargar_excel_vitros(db: AsyncSession, contenido: bytes, nombre: str, origen: str) -> dict:
+async def cargar_excel_vitros(db: AsyncSession, contenido: bytes, nombre: str, origen: str,
+                             usuario_id: Optional[int] = None) -> dict:
     """Carga un Excel del Vitros (sin duplicar). `origen` queda como descripción del lote. Devuelve {estado, lote_id, ...}.
     Hace commit. Lo usan la carga por correo y la página de carga del Vitros."""
     huella = hashlib.sha256(contenido).hexdigest()
@@ -76,11 +77,11 @@ async def cargar_excel_vitros(db: AsyncSession, contenido: bytes, nombre: str, o
         return {"archivo": nombre, "estado": "rechazado",
                 "mensaje": "No tiene el formato del Excel del Vitros (no se encontraron las columnas NTS/sexo/edad)."}
     try:
-        lote = await process_excel_file(db=db, file_content=contenido, filename=nombre, usuario_id=None)
+        lote = await process_excel_file(db=db, file_content=contenido, filename=nombre, usuario_id=usuario_id)
     except Exception as e:  # no reintentar en cada vuelta: se registra y se contesta
         await db.rollback()
         logger.exception("Error procesando Excel del Vitros (%s)", nombre)
-        lote = Lote(nombre=nombre, estado="error", total_registros=0, registros_exitosos=0, registros_error=0,
+        lote = Lote(nombre=nombre, usuario_id=usuario_id, estado="error", total_registros=0, registros_exitosos=0, registros_error=0,
                     log_errores=json.dumps([{"error": f"Error interno al procesar: {e}"}], ensure_ascii=False))
         db.add(lote)
     lote.descripcion = origen[:250]

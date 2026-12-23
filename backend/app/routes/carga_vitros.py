@@ -2,85 +2,119 @@
 Página de carga del Excel del Vitros para los químicos del CHMH.
 
 Se publica por un subdominio propio del túnel de Cloudflare (nginx del frontend, puerto 8081), que solo sirve la
-página /carga-vitros y esta API. Delante va Cloudflare Access: la persona entra con su correo y un código de un solo
-uso. Aquí se verifica de nuevo, sin confiar en el túnel:
-  1. el JWT que Cloudflare Access firma (header Cf-Access-Jwt-Assertion): firma con las llaves públicas del equipo,
-     audiencia (AUD) e emisor;
-  2. que el correo esté en VITROS_CARGA_CORREOS.
-Si falta la configuración, la página responde 503 (desactivada).
+página /carga-vitros y esta API. Se entra con un usuario de LabResultados con rol `carga_vitros`, que se da de alta
+en Usuarios. Ese rol solo sirve aquí: no entra al panel ni al resto de la API (core/security.py), y desde aquí no
+entra ningún otro rol, así que las cuentas del laboratorio no quedan expuestas a internet.
 
-- GET  /carga-vitros/sesion   correo con el que se entró
+- POST /carga-vitros/entrar   usuario + contraseña -> token de la página (8 h)
+- GET  /carga-vitros/sesion   usuario con el que se entró
 - POST /carga-vitros/subir    un Excel del Vitros -> resumen de la carga (sin datos de pacientes)
-- GET  /carga-vitros/cargas   últimas cargas hechas desde la página por ese correo
+- GET  /carga-vitros/cargas   últimas cargas de ese usuario
 
-El archivo se procesa igual que la carga manual (process_excel_file), solo si tiene el formato del Vitros y no se
-cargó antes. No envía nada a pacientes.
+Protección del login: mensaje igual para cualquier fallo, bloqueo de la cuenta tras 5 intentos fallidos (15 min) y de
+la IP tras 20; además nginx limita peticiones por IP. El token lleva audiencia propia: no sirve en el panel, y los del
+panel no sirven aquí.
+
+El Excel se procesa igual que la carga manual (process_excel_file), solo si tiene el formato del Vitros y no se cargó
+antes. No envía nada a pacientes.
 """
-import json
 import time
 from collections import defaultdict, deque
-from functools import lru_cache
+from datetime import datetime, timedelta, timezone
 
 import jwt
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile, status
+from pydantic import BaseModel
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from starlette.concurrency import run_in_threadpool
 
 from app.config import get_settings
+from app.core.security import ROL_CARGA_VITROS, get_password_hash, verify_password
 from app.database import get_db
-from app.models import Lote
-from app.services.vitros_correo import cargar_excel_vitros, lista_remitentes, remitente_autorizado
+from app.models import Lote, User
+from app.services.vitros_correo import cargar_excel_vitros
 
 router = APIRouter(prefix="/carga-vitros", tags=["Carga del Vitros (página externa)"])
 
+AUDIENCIA = "carga-vitros"
+DURACION_SESION = timedelta(hours=8)
 MAX_BYTES = 15 * 1024 * 1024
 MAX_SUBIDAS_POR_HORA = 30
-DESCRIPCION = "Página de carga del Vitros — {correo}"
+MAX_FALLOS_USUARIO = 5
+MAX_FALLOS_IP = 20
+VENTANA_FALLOS = 15 * 60  # segundos
+DESCRIPCION = "Página de carga del Vitros — {usuario}"
+CREDENCIALES_INVALIDAS = "Usuario o contraseña incorrectos."
+_HASH_FALSO = get_password_hash("contraseña-que-nadie-usa")  # mismo tiempo de respuesta si el usuario no existe
+
 _subidas: dict[str, deque] = defaultdict(deque)
+_fallos: dict[str, deque] = defaultdict(deque)
 
 
-@lru_cache(maxsize=4)
-def _cliente_llaves(team_domain: str) -> jwt.PyJWKClient:
-    return jwt.PyJWKClient(f"https://{team_domain}/cdn-cgi/access/certs", cache_keys=True, lifespan=3600)
+class Entrada(BaseModel):
+    usuario: str
+    contrasena: str
 
 
-def _llave_publica(token: str, team_domain: str):
-    """Llave pública de Cloudflare Access con la que se firmó el token (se cachea una hora)."""
-    return _cliente_llaves(team_domain).get_signing_key_from_jwt(token).key
-
-
-async def usuario_access(request: Request) -> str:
-    """Correo verificado de quien entró por Cloudflare Access, o error."""
-    s = get_settings()
-    team = (s.CF_ACCESS_TEAM_DOMAIN or "").strip().removeprefix("https://").rstrip("/")
-    aud = (s.CF_ACCESS_AUD or "").strip()
-    autorizados = lista_remitentes(s.VITROS_CARGA_CORREOS)
-    if not team or not aud or not autorizados:
-        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "La página de carga del Vitros no está configurada.")
-    token = request.headers.get("cf-access-jwt-assertion") or request.cookies.get("CF_Authorization")
-    if not token:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Entra por el enlace de la página de carga del Vitros.")
-    try:
-        llave = await run_in_threadpool(_llave_publica, token, team)
-        datos = jwt.decode(token, llave, algorithms=["RS256"], audience=aud, issuer=f"https://{team}",
-                           options={"require": ["exp", "iat", "aud", "iss"]})
-    except jwt.PyJWTError:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "La sesión no es válida o caducó. Vuelve a entrar.")
-    correo = (datos.get("email") or "").strip().lower()
-    if not remitente_autorizado(correo, autorizados):
-        raise HTTPException(status.HTTP_403_FORBIDDEN, "Este correo no está autorizado para cargar el Excel del Vitros.")
-    return correo
-
-
-def _limite(correo: str) -> None:
+def _recientes(cola: deque, ventana: float) -> deque:
     ahora = time.monotonic()
-    cola = _subidas[correo]
-    while cola and ahora - cola[0] > 3600:
+    while cola and ahora - cola[0] > ventana:
         cola.popleft()
+    return cola
+
+
+def _ip(request: Request) -> str:
+    return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "?")
+
+
+def _bloqueado(clave: str, maximo: int) -> bool:
+    return len(_recientes(_fallos[clave], VENTANA_FALLOS)) >= maximo
+
+
+@router.post("/entrar")
+async def entrar(datos: Entrada, request: Request, db: AsyncSession = Depends(get_db)):
+    usuario = datos.usuario.strip()
+    k_usuario, k_ip = f"u:{usuario.lower()}", f"ip:{_ip(request)}"
+    if _bloqueado(k_usuario, MAX_FALLOS_USUARIO) or _bloqueado(k_ip, MAX_FALLOS_IP):
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            "Demasiados intentos fallidos. Espera 15 minutos e inténtalo de nuevo.")
+    user = (await db.execute(select(User).where(User.username == usuario))).scalar_one_or_none()
+    valida = verify_password(datos.contrasena, user.hashed_password if user else _HASH_FALSO)
+    if not (user and valida and user.is_active and user.rol == ROL_CARGA_VITROS):
+        ahora = time.monotonic()
+        _fallos[k_usuario].append(ahora)
+        _fallos[k_ip].append(ahora)
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, CREDENCIALES_INVALIDAS)
+    _fallos.pop(k_usuario, None)
+    s = get_settings()
+    ahora = datetime.now(timezone.utc)
+    token = jwt.encode({"sub": user.username, "aud": AUDIENCIA, "iat": ahora, "exp": ahora + DURACION_SESION},
+                       s.SECRET_KEY, algorithm=s.ALGORITHM)
+    return {"token": token, "usuario": user.username, "nombre": user.nombre_completo}
+
+
+async def usuario_carga(authorization: str = Header(None), db: AsyncSession = Depends(get_db)) -> User:
+    """Usuario activo con rol carga_vitros, a partir del token de esta página."""
+    no_valida = HTTPException(status.HTTP_401_UNAUTHORIZED, "La sesión no es válida o caducó. Vuelve a entrar.")
+    if not authorization or not authorization.startswith("Bearer "):
+        raise no_valida
+    s = get_settings()
+    try:
+        datos = jwt.decode(authorization[7:], s.SECRET_KEY, algorithms=[s.ALGORITHM], audience=AUDIENCIA,
+                           options={"require": ["exp", "aud", "sub"]})
+    except jwt.PyJWTError:
+        raise no_valida
+    user = (await db.execute(select(User).where(User.username == datos["sub"]))).scalar_one_or_none()
+    if not user or not user.is_active or user.rol != ROL_CARGA_VITROS:
+        raise no_valida
+    return user
+
+
+def _limite_subidas(usuario: str) -> None:
+    cola = _recientes(_subidas[usuario], 3600)
     if len(cola) >= MAX_SUBIDAS_POR_HORA:
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, "Demasiadas cargas en la última hora. Intenta más tarde.")
-    cola.append(ahora)
+    cola.append(time.monotonic())
 
 
 def _errores_sin_datos(errores: list) -> list[dict]:
@@ -90,30 +124,31 @@ def _errores_sin_datos(errores: list) -> list[dict]:
 
 
 @router.get("/sesion")
-async def sesion(correo: str = Depends(usuario_access)):
-    return {"correo": correo, "max_mb": MAX_BYTES // (1024 * 1024)}
+async def sesion(user: User = Depends(usuario_carga)):
+    return {"usuario": user.username, "nombre": user.nombre_completo, "max_mb": MAX_BYTES // (1024 * 1024)}
 
 
 @router.post("/subir")
-async def subir(archivo: UploadFile = File(...), correo: str = Depends(usuario_access),
+async def subir(archivo: UploadFile = File(...), user: User = Depends(usuario_carga),
                 db: AsyncSession = Depends(get_db)):
-    _limite(correo)
+    _limite_subidas(user.username)
     nombre = (archivo.filename or "vitros.xlsx").replace("\\", "/").rsplit("/", 1)[-1][:150]
     contenido = await archivo.read(MAX_BYTES + 1)
     if len(contenido) > MAX_BYTES:
         raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "El archivo pasa de 15 MB.")
     if not contenido:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "El archivo está vacío.")
-    r = await cargar_excel_vitros(db, contenido, nombre, DESCRIPCION.format(correo=correo))
+    r = await cargar_excel_vitros(db, contenido, nombre, DESCRIPCION.format(usuario=user.username),
+                                  usuario_id=user.id)
     if r["estado"] == "cargado":
         r["errores"] = _errores_sin_datos(r.get("errores") or [])
     return r
 
 
 @router.get("/cargas")
-async def cargas(correo: str = Depends(usuario_access), db: AsyncSession = Depends(get_db)):
+async def cargas(user: User = Depends(usuario_carga), db: AsyncSession = Depends(get_db)):
     filas = (await db.execute(
-        select(Lote).where(Lote.descripcion == DESCRIPCION.format(correo=correo))
+        select(Lote).where(Lote.usuario_id == user.id, Lote.descripcion == DESCRIPCION.format(usuario=user.username))
         .order_by(desc(Lote.id)).limit(10))).scalars().all()
     return [{"lote_id": l.id, "archivo": l.nombre, "fecha": l.fecha_carga, "estado": l.estado,
              "total": l.total_registros, "exitosos": l.registros_exitosos, "con_error": l.registros_error}

@@ -246,8 +246,21 @@ export const aplicarLecturaEquipo = (id, identificacion) =>
   client.post(`/equipos/lecturas/${id}/aplicar`, identificacion ? { identificacion } : {})
 export const rechazarLecturaEquipo = (id, motivo) => client.post(`/equipos/lecturas/${id}/rechazar`, { motivo })
 
-// Página de carga del Vitros (subdominio propio detrás de Cloudflare Access): la sesión la da Access, no LabResultados
-const cargaVitros = axios.create({ baseURL: '/api/carga-vitros', withCredentials: true })
+// Página de carga del Vitros (subdominio propio): sesión propia con usuarios de rol carga_vitros, no la del panel
+const TOKEN_CARGA_VITROS = 'carga_vitros_token'
+export const getTokenCargaVitros = () => sessionStorage.getItem(TOKEN_CARGA_VITROS)
+export const salirCargaVitros = () => sessionStorage.removeItem(TOKEN_CARGA_VITROS)
+const cargaVitros = axios.create({ baseURL: '/api/carga-vitros' })
+cargaVitros.interceptors.request.use((config) => {
+  const token = getTokenCargaVitros()
+  if (token) config.headers.Authorization = `Bearer ${token}`
+  return config
+})
+export const entrarCargaVitros = async (usuario, contrasena) => {
+  const r = await cargaVitros.post('/entrar', { usuario, contrasena })
+  sessionStorage.setItem(TOKEN_CARGA_VITROS, r.data.token)
+  return r
+}
 export const getSesionCargaVitros = () => cargaVitros.get('/sesion')
 export const getCargasVitros = () => cargaVitros.get('/cargas')
 export const subirExcelVitros = (archivo, onUploadProgress) => {
