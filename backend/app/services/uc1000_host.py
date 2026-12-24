@@ -13,8 +13,11 @@ Mensaje (24 campos separados por coma, con relleno de espacios):
   8..21 parámetros (tira 12S): URO BLD BIL KET GLU PRO pH NIT LEU S.G CRE ALB P/C A/C
   22, 23 desconocidos (se guardan sin interpretar)
 
-Cada parámetro es "<código><*?><grado> <concentración>", p. ej. "0 normal", "0  -", "0*2+ 250", "0 1.020".
+Cada parámetro es "<código><marcas><grado> <concentración>", p. ej. "0 normal", "0  -", "0*2+ 250", "0 1.020".
 La marca "*" del equipo se guarda y se muestra, pero el sistema no interpreta resultados con ella.
+Las marcas "!" y "?" (p. ej. "0!10", "0? -") son avisos del equipo sobre esa lectura: el parámetro no se
+carga solo (ni ALB/CRE ni el examen químico del EGO); queda en la lectura para que el químico lo revise
+y lo capture a mano. El sistema no interpreta qué significa cada aviso.
 """
 
 import hashlib
@@ -49,19 +52,27 @@ ESTADOS_APLICABLES = ("pendiente", "sin_asignar", "rechazada")
 # Decodificador (puro, sin base de datos)
 # ---------------------------------------------------------------------------
 
+MARCAS_ALERTA = "!?"  # avisos del equipo: el parámetro no se carga automáticamente
+
+
 def decodificar_parametro(crudo: str) -> dict:
-    """'0*2+ 250' -> {codigo: '0', marca: True, grado: '2+', conc: '250'}."""
+    """'0*2+ 250' -> {codigo: '0', marca: True, alerta: '', grado: '2+', conc: '250'}; '0!10' -> alerta '!'."""
     s = crudo.strip()
     codigo = ""
     if s[:1].isdigit():
         codigo, s = s[0], s[1:]
-    marca = s.startswith("*")
-    if marca:
+    marca, alerta = False, ""
+    while s[:1] in ("*",) + tuple(MARCAS_ALERTA) and s:
+        if s[0] == "*":
+            marca = True
+        elif s[0] not in alerta:
+            alerta += s[0]
         s = s[1:]
     partes = s.split()
     return {
         "codigo": codigo,
         "marca": marca,
+        "alerta": alerta,
         "grado": partes[0] if partes else "",
         "conc": " ".join(partes[1:]),
         "crudo": crudo.strip(),
@@ -151,6 +162,7 @@ async def registrar_lectura(db: AsyncSession, crudo: str, equipo: str) -> tuple[
             ensure_ascii=False,
         )
         lectura.marcas = sum(1 for p in d["resultados"].values() if p["marca"])
+        alertas = [k for k, p in d["resultados"].items() if p["alerta"]]
 
         if d["serie"] == "control":
             lectura.estado, lectura.mensaje = "control", "Control de calidad: no se liga a pacientes."
@@ -165,6 +177,9 @@ async def registrar_lectura(db: AsyncSession, crudo: str, equipo: str) -> tuple[
                 lectura.estado, lectura.paciente_id = "pendiente", paciente.id
             else:
                 lectura.estado, lectura.mensaje = "sin_asignar", err
+        if alertas and lectura.estado in ("pendiente", "sin_asignar"):
+            aviso = f"El equipo marcó con ! o ? {', '.join(alertas)}: esos parámetros no se cargarán al aplicar."
+            lectura.mensaje = f"{lectura.mensaje} {aviso}" if lectura.mensaje else aviso
 
     db.add(lectura)
     await db.flush()
@@ -182,9 +197,22 @@ async def _buscar_paciente(db: AsyncSession, identificacion: str) -> tuple[Optio
     return await _resolve_paciente(db, ident.replace("-", "").replace(" ", ""), SugeridorFolios(db))
 
 
-def lecturas_para_ego(lectura: LecturaEquipo) -> dict[str, tuple[str, str]]:
+def parametros_lectura(lectura: LecturaEquipo) -> dict[str, dict]:
+    """Parámetros de la lectura, decodificados de nuevo desde el texto del equipo (las lecturas guardadas
+    antes de reconocer las marcas "!" y "?" las traen pegadas al grado)."""
     params = json.loads(lectura.resultados or "{}").get("parametros", {})
-    return {k: (v.get("grado", ""), v.get("conc", "")) for k, v in params.items()}
+    return {k: ({**v, **decodificar_parametro(v["crudo"])} if v.get("crudo") else v) for k, v in params.items()}
+
+
+def parametros_con_alerta(lectura: LecturaEquipo) -> list[str]:
+    """Parámetros que el equipo marcó con "!" o "?" (no se cargan automáticamente)."""
+    return [k for k, v in parametros_lectura(lectura).items() if v.get("alerta")]
+
+
+def lecturas_para_ego(lectura: LecturaEquipo) -> dict[str, tuple[str, str]]:
+    """{parámetro: (grado, concentración)} sin los parámetros con aviso "!" o "?" del equipo."""
+    return {k: (v.get("grado", ""), v.get("conc", "")) for k, v in parametros_lectura(lectura).items()
+            if not v.get("alerta")}
 
 
 async def aplicar_lectura(
@@ -227,6 +255,9 @@ async def aplicar_lectura(
     await db.flush()
 
     avisos = []
+    con_alerta = parametros_con_alerta(lectura)
+    if con_alerta:
+        avisos.append(f"El equipo marcó con ! o ? {', '.join(con_alerta)}: no se cargaron; revísalos y captúralos a mano.")
     lecturas = lecturas_para_ego(lectura)
     if not await precargar_quimico(db, paciente.id, fecha_toma, quimico_desde_lecturas(lecturas)):
         avisos.append("El examen químico del EGO no se tocó: ya lo capturó o corrigió una persona.")
@@ -242,6 +273,8 @@ async def aplicar_lectura(
         alb_num, alb_over = _parse_numeric(alb_raw), _parse_over(alb_raw)
         cre_num, cre_over = _parse_numeric(cre_raw), _parse_over(cre_raw)
         for prueba, num, over, nombre in ((p_alb, alb_num, alb_over, "Albúmina"), (p_cre, cre_num, cre_over, "Creatinina")):
+            if num is None and not over:
+                continue  # sin valor legible: no se guarda un resultado vacío
             ok = await _upsert_resultado_jerarquico(
                 db, paciente.id, prueba, lote.id, fecha_toma, num,
                 "over" if over and num is None else None, FUENTE_TIRA, obs,

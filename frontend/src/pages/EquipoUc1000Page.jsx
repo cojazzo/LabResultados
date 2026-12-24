@@ -11,6 +11,7 @@ import { mensajeError } from '../utils/citas.jsx'
 // Llegar aquí NO carga resultados: una persona revisa cada lectura y la aplica al paciente (igual que subir el
 // CSV del UC-1000: ALB/CRE de tira, ACR y precarga del químico del EGO) o la rechaza.
 // La marca * es del equipo y solo se muestra; el sistema no interpreta resultados.
+// Los avisos ! y ? del equipo: ese parámetro no se carga al aplicar; el químico lo revisa y lo captura a mano.
 
 const PESTANAS = [
   ['pendiente', 'Por aplicar'],
@@ -43,12 +44,13 @@ function Parametros({ parametros }) {
           <div
             key={k}
             className={`rounded-lg px-2 py-1.5 text-center border ${
-              p.marca ? 'border-amber-300 bg-amber-50' : diluida ? 'border-sky-200 bg-sky-50' : 'border-slate-100 bg-slate-50'
+              p.alerta ? 'border-rose-300 bg-rose-50' : p.marca ? 'border-amber-300 bg-amber-50' : diluida ? 'border-sky-200 bg-sky-50' : 'border-slate-100 bg-slate-50'
             }`}
-            title={p.crudo}
+            title={p.alerta ? `${p.crudo} — aviso ${p.alerta} del equipo: no se carga, captúralo a mano` : p.crudo}
           >
             <div className="text-[10px] font-semibold text-slate-500">{k}</div>
             <div className="text-sm font-mono text-slate-800">
+              {p.alerta && <span className="text-rose-600">{p.alerta}</span>}
               {p.marca && <span className="text-amber-600">*</span>}
               {diluida ? 'diluida' : p.grado || '—'}
             </div>
@@ -71,6 +73,11 @@ function Lectura({ l, onAplicar, onAsignar, onRechazar }) {
           <div className="flex items-center gap-2">
             <span className="font-mono text-lg font-bold text-slate-800">{idEtiqueta(l.id_muestra)}</span>
             <span className="text-xs text-slate-400">#{l.id} · serie {l.serie} {l.consecutivo} · {l.tira}</span>
+            {Object.values(l.parametros).some((p) => p.alerta) && (
+              <span className="text-xs font-semibold text-rose-700 bg-rose-50 ring-1 ring-rose-200 rounded-full px-2 py-0.5">
+                {Object.values(l.parametros).filter((p) => p.alerta).length} con aviso ! o ? (no se cargan)
+              </span>
+            )}
             {l.marcas > 0 && (
               <span className="text-xs font-semibold text-amber-700 bg-amber-50 ring-1 ring-amber-200 rounded-full px-2 py-0.5">
                 {l.marcas} con marca *

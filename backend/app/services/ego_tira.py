@@ -65,8 +65,8 @@ def quimico_desde_lecturas(lecturas: dict[str, tuple[str, str]]) -> dict[str, st
     for campo, (param, con_conc) in MAPEO.items():
         flag, conc = lecturas.get(param, ("", ""))
         flag = (flag or "").strip().lstrip("*").strip()
-        if not flag:
-            continue
+        if not flag or flag[0] in "!?" or (conc or "").strip()[:1] in ("!", "?"):
+            continue  # vacío, o con aviso "!"/"?" del equipo: lo captura el químico
         if param == "NIT":
             texto = "Positivo" if flag.startswith("+") else _GRADOS.get(flag, flag)
         else:

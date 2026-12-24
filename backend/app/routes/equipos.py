@@ -8,7 +8,6 @@ Conexión en línea con analizadores (UC-1000).
 """
 
 import hmac
-import json
 from datetime import datetime
 from typing import Optional
 
@@ -22,7 +21,9 @@ from app.config import get_settings
 from app.core.security import get_current_user
 from app.database import get_db
 from app.models import LecturaEquipo, User
-from app.services.uc1000_host import ESTADOS_APLICABLES, aplicar_lectura, registrar_lectura, reintentar_sin_asignar
+from app.services.uc1000_host import (
+    ESTADOS_APLICABLES, aplicar_lectura, parametros_lectura, registrar_lectura, reintentar_sin_asignar,
+)
 
 router_entrada = APIRouter(prefix="/integraciones/uc1000", tags=["Equipos en línea"])
 router = APIRouter(prefix="/equipos", tags=["Equipos en línea"])
@@ -62,14 +63,13 @@ async def recibir_uc1000(
 
 
 def _a_dict(l: LecturaEquipo) -> dict:
-    datos = json.loads(l.resultados) if l.resultados else {}
     p = l.paciente
     return {
         "id": l.id, "equipo": l.equipo, "id_muestra": l.id_muestra, "serie": l.serie,
         "consecutivo": l.consecutivo, "codigo": l.codigo, "tira": l.tira,
         "medido_en": l.medido_en.isoformat() if l.medido_en else None,
         "recibido_en": l.recibido_en.isoformat() if l.recibido_en else None,
-        "parametros": datos.get("parametros", {}), "marcas": l.marcas or 0,
+        "parametros": parametros_lectura(l), "marcas": l.marcas or 0,
         "estado": l.estado, "mensaje": l.mensaje, "crudo": l.crudo, "lote_id": l.lote_id,
         "revisado_en": l.revisado_en.isoformat() if l.revisado_en else None,
         "paciente": None if p is None else {

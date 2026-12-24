@@ -25,7 +25,7 @@ def mensaje(id_muestra="1799900001", serie="N00000001", params=NORMAL, hora="09:
 
 
 def test_decodifica_parametros_con_y_sin_marca():
-    assert decodificar_parametro("0 normal        ") == {"codigo": "0", "marca": False, "grado": "normal",
+    assert decodificar_parametro("0 normal        ") == {"codigo": "0", "marca": False, "alerta": "", "grado": "normal",
                                                          "conc": "", "crudo": "0 normal"}
     assert decodificar_parametro("0  -   ")["grado"] == "-"
     p = decodificar_parametro("0*2+ 250   ")
@@ -180,3 +180,53 @@ async def test_reintento_encuentra_paciente_dado_de_alta_despues(db):
     p = await _paciente(db)
     assert await reintentar_sin_asignar(db) == 1
     assert lectura.estado == "pendiente" and lectura.paciente_id == p.id
+
+
+# Avisos "!" y "?" del equipo (formato de una captura real, valores inventados)
+CON_AVISOS = ["0*3+    8.0", NEG, "0? -", "0*1+    10", NEG, "0! -", "0 5.5", "0* +", "0*2+    75",
+              "0 1.030", "0 200", "0!10", "0!normal", "0!normal"]
+
+
+def test_decodifica_avisos_del_equipo():
+    p = decodificar_parametro("0!10")
+    assert (p["alerta"], p["marca"], p["grado"]) == ("!", False, "10")
+    p = decodificar_parametro("0? -")
+    assert (p["alerta"], p["grado"]) == ("?", "-")
+    p = decodificar_parametro("0*!2+ 75")
+    assert (p["alerta"], p["marca"], p["grado"], p["conc"]) == ("!", True, "2+", "75")
+    assert decodificar_parametro("0*2+ 250")["alerta"] == ""
+
+
+@pytest.mark.asyncio
+async def test_parametros_con_aviso_no_se_cargan_ni_dejan_resultados_vacios(db):
+    p = await _paciente(db)
+    await vincular_peticion(db, "99900001", p, "api")
+    lectura, _ = await registrar_lectura(db, mensaje(params=CON_AVISOS), "UC-1000 prueba")
+    assert lectura.estado == "pendiente" and "BIL, PRO, ALB, P/C, A/C" in lectura.mensaje
+
+    out = await aplicar_lectura(db, lectura, await _usuario(db))
+    await db.commit()
+    assert out["ok"] and any("ALB" in a and "a mano" in a for a in out["avisos"])
+    v = await valores(db, p.id)
+    hoy = date(2026, 12, 18)
+    assert ("ALBOR", hoy) not in v and ("ACR", hoy) not in v   # nada de albúmina vacía
+    assert v[("CRE01", hoy)] == (200.0, "tira_uc1000")
+    ego = (await db.execute(select(ExamenOrina).where(ExamenOrina.paciente_id == p.id))).scalar_one()
+    assert ego.proteinas is None and ego.bilirrubina is None     # con aviso: los captura el químico
+    assert (ego.densidad, ego.ph, ego.glucosa) == ("1.030", "5.5", "Negativo")
+
+
+@pytest.mark.asyncio
+async def test_lectura_guardada_antes_del_cambio_se_redecodifica(db):
+    """Lecturas viejas traen el aviso pegado al grado ("!10"): se vuelven a leer desde el texto del equipo."""
+    p = await _paciente(db)
+    await vincular_peticion(db, "99900001", p, "api")
+    lectura, _ = await registrar_lectura(db, mensaje(params=CON_AVISOS), "UC-1000 prueba")
+    datos = json.loads(lectura.resultados)
+    for v in datos["parametros"].values():
+        v.pop("alerta", None)
+    datos["parametros"]["ALB"]["grado"] = "!10"
+    lectura.resultados = json.dumps(datos)
+    out = await aplicar_lectura(db, lectura, await _usuario(db))
+    await db.commit()
+    assert out["ok"] and ("ALBOR", date(2026, 12, 18)) not in await valores(db, p.id)

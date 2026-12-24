@@ -569,8 +569,8 @@ async def process_uc1000_csv(
 
         fila_ok = True
 
-        # Cargar Albúmina (ALBOR)
-        actualizado_alb = await _upsert_resultado_jerarquico(
+        # Cargar Albúmina (ALBOR); sin valor legible (vacío, "!" o "?" del equipo) no se guarda un resultado vacío
+        actualizado_alb = (alb_num is None and not alb_over) or await _upsert_resultado_jerarquico(
             db           = db,
             paciente_id  = paciente.id,
             prueba       = prueba_alb,
@@ -591,8 +591,8 @@ async def process_uc1000_csv(
             # No cuenta como error crítico, el paciente sí se procesó
             fila_ok = False
 
-        # Cargar Creatinina (CRE01)
-        actualizado_cre = await _upsert_resultado_jerarquico(
+        # Cargar Creatinina (CRE01); sin valor legible (vacío, "!" o "?" del equipo) no se guarda un resultado vacío
+        actualizado_cre = (cre_num is None and not cre_over) or await _upsert_resultado_jerarquico(
             db           = db,
             paciente_id  = paciente.id,
             prueba       = prueba_cre,
