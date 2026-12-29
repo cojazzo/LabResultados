@@ -157,6 +157,7 @@ class ReporteGenerado(Base):
     fecha_generacion = Column(DateTime(timezone=True), server_default=func.now())
     generado_por = Column(Integer, ForeignKey("usuarios.id"), nullable=True)
     estado = Column(String, default="generado")  # generado, enviado, error
+    nota = Column(Text, nullable=True)  # nota del laboratorio impresa en el PDF (p. ej. por qué no se reporta algo)
     
     # --- Campos para automatización de envíos ---
     authorized_at = Column(DateTime(timezone=True), nullable=True)

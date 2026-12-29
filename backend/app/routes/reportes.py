@@ -6,7 +6,7 @@ from typing import List, Optional
 import pandas as pd
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select, desc
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -296,6 +296,7 @@ class GenerarReporteRequest(BaseModel):
     resultado_ids: List[int]
     lote_id: Optional[int] = None
     quimico_id: Optional[int] = None
+    nota: Optional[str] = Field(None, max_length=600)  # None conserva la nota del reporte; "" la quita
 
 class GenerarMasivoRequest(BaseModel):
     lote_id: int
@@ -329,7 +330,8 @@ async def generar_reporte(
             resultado_ids=req.resultado_ids,
             generado_por=current_user.id,
             lote_id=req.lote_id,
-            quimico_id=req.quimico_id
+            quimico_id=req.quimico_id,
+            nota=req.nota,
         )
         
         # Recargar para traer datos del paciente

@@ -1,3 +1,4 @@
+from xml.sax.saxutils import escape
 import os
 from datetime import datetime
 from decimal import Decimal
@@ -451,10 +452,12 @@ def generate_reportlab_pdf(pdf_path, context):
         ]
     ]
     
+    nota = (context.get("nota") or "").strip()
+    sin_valor = "No reportado (ver nota)" if nota else "No solicitado"
     if albor_over:
         albor_str = f"&gt;{ALB_TECHO_TIRA:g} (fuera del rango de la tira)"
     else:
-        albor_str = f"{albor:.1f}" if albor is not None else "No solicitado"
+        albor_str = f"{albor:.1f}" if albor is not None else sin_valor
     acr_rows.append([
         Paragraph("Albúmina en Orina (ALBOR)", cell_style),
         Paragraph(albor_str, cell_bold if albor is not None or albor_over else cell_style),
@@ -499,10 +502,10 @@ def generate_reportlab_pdf(pdf_path, context):
     else:
         acr_rows.append([
             Paragraph("Relación Albúmina/Creatinina (ACR)", cell_bold),
-            Paragraph("<font color='gray'>Faltan datos</font>", cell_style),
+            Paragraph("<font color='gray'>No reportado (ver nota)</font>" if nota else "<font color='gray'>Faltan datos</font>", cell_style),
             Paragraph("mg/g", cell_style),
             Paragraph("&lt; 30.0", cell_style),
-            Paragraph("Requiere ALBOR + CRE01", cell_style)
+            Paragraph("Ver nota del laboratorio" if nota else "Requiere ALBOR + CRE01", cell_style)
         ])
         
     acr_table = Table(acr_rows, colWidths=[190, 80, 84, 100, 110])
@@ -514,6 +517,9 @@ def generate_reportlab_pdf(pdf_path, context):
         ('TOPPADDING', (0,0), (-1,-1), 2),
     ]))
     elements.append(acr_table)
+    if nota:
+        elements.append(Spacer(1, 3))
+        elements.append(Paragraph(f"<b>Nota del laboratorio:</b> {escape(nota)}", body_style))
     elements.append(Spacer(1, 2))
     
     # SECCIÓN 3: CLASIFICACIÓN DE RIESGO KDIGO (SEMÁFORO)
@@ -675,10 +681,11 @@ def generate_reportlab_pdf(pdf_path, context):
     
     doc.build(elements, onFirstPage=draw_background, onLaterPages=draw_background)
 
-async def generate_report_pdf(db: AsyncSession, paciente_id: int, resultado_ids: list[int], generado_por: int, lote_id: int = None, quimico_id: int = None) -> ReporteGenerado:
+async def generate_report_pdf(db: AsyncSession, paciente_id: int, resultado_ids: list[int], generado_por: int, lote_id: int = None, quimico_id: int = None, nota: str | None = None) -> ReporteGenerado:
     """
     Genera un archivo PDF para los resultados seleccionados de un paciente.
     Crea el registro de ReporteGenerado y de las relaciones en ReporteResultado.
+    `nota`: nota del laboratorio impresa en el PDF. None conserva la que ya tenía el reporte; "" la quita.
     """
     # 1. Cargar paciente y usuario generador
     paciente_res = await db.execute(select(Paciente).where(Paciente.id == paciente_id))
@@ -759,6 +766,10 @@ async def generate_report_pdf(db: AsyncSession, paciente_id: int, resultado_ids:
             count = count_res.scalar() or 0
             folio = f"LAB-{year}-{count + 1:06d}"
 
+    if nota is None:
+        nota = reporte.nota if reporte else None
+    nota = (nota or "").strip() or None
+
     # 4. Preparar directorio de guardado
     os.makedirs(settings.PDF_STORAGE_PATH, exist_ok=True)
     pdf_filename = f"{folio}.pdf"
@@ -775,7 +786,8 @@ async def generate_report_pdf(db: AsyncSession, paciente_id: int, resultado_ids:
         "paciente": paciente,
         "fecha_toma": fecha_toma.strftime("%d/%m/%Y"),
         "resultados": resultados,
-        "usuario_nombre": usuario_nombre
+        "usuario_nombre": usuario_nombre,
+        "nota": nota,
     }
 
     # Siempre usar ReportLab para generar el reporte completo con matriz KDIGO
@@ -789,7 +801,8 @@ async def generate_report_pdf(db: AsyncSession, paciente_id: int, resultado_ids:
             folio=folio,
             ruta_archivo=pdf_path,
             generado_por=generado_por,
-            estado="generado"
+            estado="generado",
+            nota=nota,
         )
         db.add(reporte)
         await db.flush()
@@ -798,6 +811,7 @@ async def generate_report_pdf(db: AsyncSession, paciente_id: int, resultado_ids:
         reporte.ruta_archivo = pdf_path
         reporte.generado_por = generado_por
         reporte.fecha_generacion = datetime.now()
+        reporte.nota = nota
         await db.flush()
 
     # Agregar relaciones ReporteResultado
