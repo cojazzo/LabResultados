@@ -1,5 +1,6 @@
 from xml.sax.saxutils import escape
 import os
+import re
 from datetime import datetime
 from decimal import Decimal
 from jinja2 import Environment, FileSystemLoader
@@ -453,7 +454,9 @@ def generate_reportlab_pdf(pdf_path, context):
     ]
     
     nota = (context.get("nota") or "").strip()
-    sin_valor = "No reportado (ver nota)" if nota else "No solicitado"
+    # Solo si la nota habla de la albúmina o del ACR explica por qué faltan
+    nota_alb = bool(re.search(r"alb[uú]mina|\balbor\b|\bacr\b", nota, re.IGNORECASE))
+    sin_valor = "No reportado (ver nota)" if nota_alb else "No solicitado"
     if albor_over:
         albor_str = f"&gt;{ALB_TECHO_TIRA:g} (fuera del rango de la tira)"
     else:
@@ -502,10 +505,10 @@ def generate_reportlab_pdf(pdf_path, context):
     else:
         acr_rows.append([
             Paragraph("Relación Albúmina/Creatinina (ACR)", cell_bold),
-            Paragraph("<font color='gray'>No reportado (ver nota)</font>" if nota else "<font color='gray'>Faltan datos</font>", cell_style),
+            Paragraph("<font color='gray'>No reportado (ver nota)</font>" if nota_alb else "<font color='gray'>Faltan datos</font>", cell_style),
             Paragraph("mg/g", cell_style),
             Paragraph("&lt; 30.0", cell_style),
-            Paragraph("Ver nota del laboratorio" if nota else "Requiere ALBOR + CRE01", cell_style)
+            Paragraph("Ver nota del laboratorio" if nota_alb else "Requiere ALBOR + CRE01", cell_style)
         ])
         
     acr_table = Table(acr_rows, colWidths=[190, 80, 84, 100, 110])
@@ -681,11 +684,26 @@ def generate_reportlab_pdf(pdf_path, context):
     
     doc.build(elements, onFirstPage=draw_background, onLaterPages=draw_background)
 
+async def nota_de_visita(db: AsyncSession, paciente_id: int, fecha_toma) -> str | None:
+    """
+    Nota del reporte más reciente de esa persona en esa fecha de toma. Se busca por visita y no por reporte
+    porque generate_report_pdf puede reutilizar el reporte de otra visita, y su nota no aplica a esta.
+    """
+    return (await db.execute(
+        select(ReporteGenerado.nota)
+        .join(ReporteResultado, ReporteResultado.reporte_id == ReporteGenerado.id)
+        .join(Resultado, Resultado.id == ReporteResultado.resultado_id)
+        .where(ReporteGenerado.paciente_id == paciente_id, Resultado.fecha_toma == fecha_toma)
+        .order_by(ReporteGenerado.fecha_generacion.desc(), ReporteGenerado.id.desc())
+        .limit(1)
+    )).scalars().first()
+
+
 async def generate_report_pdf(db: AsyncSession, paciente_id: int, resultado_ids: list[int], generado_por: int, lote_id: int = None, quimico_id: int = None, nota: str | None = None) -> ReporteGenerado:
     """
     Genera un archivo PDF para los resultados seleccionados de un paciente.
     Crea el registro de ReporteGenerado y de las relaciones en ReporteResultado.
-    `nota`: nota del laboratorio impresa en el PDF. None conserva la que ya tenía el reporte; "" la quita.
+    `nota`: nota del laboratorio impresa en el PDF. None conserva la que ya tenía esa visita; "" la quita.
     """
     # 1. Cargar paciente y usuario generador
     paciente_res = await db.execute(select(Paciente).where(Paciente.id == paciente_id))
@@ -721,6 +739,9 @@ async def generate_report_pdf(db: AsyncSession, paciente_id: int, resultado_ids:
         raise ValueError("No se encontraron resultados para incluir en el reporte")
 
     fecha_toma = resultados[0].fecha_toma
+    if nota is None:  # antes de borrar las relaciones del reporte anterior
+        nota = await nota_de_visita(db, paciente.id, fecha_toma)
+    nota = (nota or "").strip() or None
 
     # 3. Extraer folio de observaciones
     folio_extraido = None
@@ -765,10 +786,6 @@ async def generate_report_pdf(db: AsyncSession, paciente_id: int, resultado_ids:
             count_res = await db.execute(stmt)
             count = count_res.scalar() or 0
             folio = f"LAB-{year}-{count + 1:06d}"
-
-    if nota is None:
-        nota = reporte.nota if reporte else None
-    nota = (nota or "").strip() or None
 
     # 4. Preparar directorio de guardado
     os.makedirs(settings.PDF_STORAGE_PATH, exist_ok=True)

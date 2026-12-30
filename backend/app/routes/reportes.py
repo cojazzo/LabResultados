@@ -19,6 +19,7 @@ from app.utils.acr import es_cota
 from app.services.pdf_generator import (
     generate_report_pdf,
     generate_batch_reports,
+    nota_de_visita,
     calculate_egfr,
     get_kdigo_classification,
     resolve_sex,
@@ -296,7 +297,7 @@ class GenerarReporteRequest(BaseModel):
     resultado_ids: List[int]
     lote_id: Optional[int] = None
     quimico_id: Optional[int] = None
-    nota: Optional[str] = Field(None, max_length=600)  # None conserva la nota del reporte; "" la quita
+    nota: Optional[str] = Field(None, max_length=600)  # None conserva la nota de la visita; "" la quita
 
 class GenerarMasivoRequest(BaseModel):
     lote_id: int
@@ -313,6 +314,16 @@ class ReporteResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+@router.get("/nota")
+async def get_nota_visita(
+    paciente_id: int = Query(...),
+    fecha_toma: date = Query(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_user)
+):
+    """Nota del laboratorio que ya tiene el reporte de esa visita (paciente + fecha de toma)."""
+    return {"nota": await nota_de_visita(db, paciente_id, fecha_toma)}
 
 @router.post("/generar", response_model=ReporteResponse)
 async def generar_reporte(

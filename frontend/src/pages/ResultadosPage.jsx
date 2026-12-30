@@ -1,9 +1,10 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   getResultados,
   getPruebas,
   getQuimicosActivos,
   generarReporte,
+  getNotaReporte,
   enviarEmail,
   enviarWhatsapp,
   descargarReporte,
@@ -188,6 +189,32 @@ export default function ResultadosPage() {
   const [previewPdfLoading, setPreviewPdfLoading] = useState(false)
   const [reporteId, setReporteId] = useState(null)
   const [reporteGenerando, setReporteGenerando] = useState(false)
+  // Nota del laboratorio impresa en el PDF. null = aún sin leer (el servidor conserva la que tenga la visita)
+  const [notaReporte, setNotaReporte] = useState(null)
+  const [notaEstado, setNotaEstado] = useState('cargando') // cargando | lista | error
+  const notaPedida = useRef(0)
+
+  const cargarNota = async (v) => {
+    const pedido = ++notaPedida.current
+    setNotaReporte(null)
+    setNotaEstado('cargando')
+    try {
+      const { data } = await getNotaReporte(v.paciente.id, v.fecha_toma)
+      if (pedido !== notaPedida.current) return // ya se abrió otra visita
+      setNotaReporte(data.nota || '')
+      setNotaEstado('lista')
+    } catch (err) {
+      console.error(err)
+      if (pedido === notaPedida.current) setNotaEstado('error')
+    }
+  }
+
+  // Si la nota cambia, el PDF ya generado no la trae: hay que generarlo otra vez antes de enviarlo
+  const handleNotaChange = (texto) => {
+    setNotaReporte(texto)
+    setPreviewPdfUrl('')
+    setReporteId(null)
+  }
 
   const fetchCatalogos = async () => {
     try {
@@ -269,6 +296,7 @@ export default function ResultadosPage() {
     setPreviewPdfUrl('')
     setReporteId(null)
     setPreviewModalOpen(true)
+    cargarNota(v)
     
     setDestinatarioEmail(v.paciente.email || '')
     setDestinatarioWhatsapp(v.paciente.whatsapp || '')
@@ -282,7 +310,8 @@ export default function ResultadosPage() {
       const response = await generarReporte({
         paciente_id: v.paciente.id,
         resultado_ids: v.resultadoIds,
-        quimico_id: quimicoGeneracion || null
+        quimico_id: quimicoGeneracion || null,
+        nota: notaReporte
       })
       
       const rep = response.data
@@ -722,6 +751,33 @@ export default function ResultadosPage() {
                       ))}
                     </tbody>
                   </table>
+                </div>
+
+                <div>
+                  <label htmlFor="nota-reporte" className="block text-xs font-bold text-slate-500 mb-1">
+                    Nota del laboratorio (opcional)
+                  </label>
+                  <textarea
+                    id="nota-reporte"
+                    rows={3}
+                    maxLength={600}
+                    value={notaReporte ?? ''}
+                    disabled={notaEstado !== 'lista' || reporteGenerando}
+                    onChange={(e) => handleNotaChange(e.target.value)}
+                    placeholder={notaEstado === 'cargando' ? 'Cargando nota...' : 'Ej. No se reporta la albúmina por tira: la coloración de la orina interfiere con la lectura.'}
+                    className="w-full px-3 py-2 border border-slate-200 rounded-xl text-sm text-slate-700 focus:outline-none focus:border-teal-500 disabled:bg-slate-50"
+                  />
+                  {notaEstado === 'error' ? (
+                    <p className="text-xs text-rose-600">
+                      No se pudo leer la nota. Si generas el PDF, se conserva la que ya tenía.{' '}
+                      <button type="button" onClick={() => cargarNota(previewVisita)} className="font-bold underline">Reintentar</button>
+                    </p>
+                  ) : (
+                    <p className="flex justify-between gap-3 text-xs text-slate-400">
+                      <span>La persona la lee en su PDF, debajo del perfil de albuminuria. Se guarda al generar el PDF.</span>
+                      <span className="shrink-0">{(notaReporte ?? '').length}/600</span>
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-teal-50/50 p-4 rounded-xl border border-teal-100/50">

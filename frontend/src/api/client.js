@@ -93,6 +93,9 @@ export const getPacienteResultados = (id) =>
 export const generarReporte = (data) =>
   client.post('/reportes/generar', data)
 
+export const getNotaReporte = (pacienteId, fechaToma) =>
+  client.get('/reportes/nota', { params: { paciente_id: pacienteId, fecha_toma: fechaToma } })
+
 export const generarMasivo = (data) =>
   client.post('/reportes/generar-masivo', data)
 
